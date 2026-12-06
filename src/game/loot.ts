@@ -27,8 +27,8 @@ export interface LootSlot {
   ring: THREE.Mesh;
 }
 
-const MAX_STATIC_LOOT = 72;
-const MAX_DROP_LOOT = 28;
+const MAX_STATIC_LOOT = 240;
+const MAX_DROP_LOOT = 48;
 const TOTAL_LOOT = MAX_STATIC_LOOT + MAX_DROP_LOOT;
 
 const WEAPON_TIER: Record<string, number> = {
@@ -303,9 +303,10 @@ export function initBrLoot(scene: THREE.Scene): void {
   // Gather walkable main-region floor spots spaced cleanly across the map
   const half = WORLD_SIZE / 2 - 5;
   const chosen: THREE.Vector3[] = [];
-  const minSpacingSq = 9 * 9;
+  const spacing = WORLD_SIZE > 350 ? 15 : 9;
+  const minSpacingSq = spacing * spacing;
 
-  for (let attempt = 0; attempt < 900 && chosen.length < MAX_STATIC_LOOT; attempt++) {
+  for (let attempt = 0; attempt < 3600 && chosen.length < MAX_STATIC_LOOT; attempt++) {
     const rx = rand(-half, half);
     const rz = rand(-half, half);
     const ni = navIndex(rx, rz);
@@ -492,7 +493,7 @@ export function updateBrLoot(
   activeWeaponId?: string,
   activeAtts?: string[]
 ): void {
-  const cullDistSq = 62 * 62;
+  const cullDistSq = 78 * 78;
   for (let i = 0; i < lootSlots.length; i++) {
     const s = lootSlots[i];
     if (!s.active) continue;

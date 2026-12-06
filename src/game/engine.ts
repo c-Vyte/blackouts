@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Audio2, CFG, clamp, rand, SETTINGS, TEAM, TEAM_COLOR } from './core';
+import { Audio2, CFG, clamp, lerp, rand, SETTINGS, TEAM, TEAM_COLOR } from './core';
+import { preloadCharacterLibrary } from './characterLibrary';
 import {
   buildNav,
+  cleanupBotVisuals,
   clearAmmoPickups,
   createBot,
   initAmmoPickups,
@@ -16,6 +18,7 @@ import { botCollectLoot, clearBrLoot, findBotWeaponUpgrade, initBrLoot, spawnBrD
 import { MAPS } from './maps';
 import { GUN_LADDER, gunGameLeader, modeEnd, modeStart, modeUpdate, projectFlagScreenPos, registerKill } from './modes';
 import {
+  cleanupPlayerBody,
   collectAmmoPickup,
   collectArmorPickup,
   curSlot,
@@ -470,7 +473,7 @@ function drawRadar(): void {
 
   radarCtx.clearRect(0, 0, W, H);
 
-  const range = G.mode.br ? 84 : 42;
+  const range = G.mode.br ? 160 : 42;
   const invRange = (R - 5) / range;
   const cosY = Math.cos(player.yaw);
   const sinY = Math.sin(player.yaw);
@@ -1056,7 +1059,7 @@ export function initEngine(canvas: HTMLCanvasElement, callbacks: EngineUiCallbac
   renderer.setSize(window.innerWidth, window.innerHeight);
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(SETTINGS.fov, window.innerWidth / window.innerHeight, 0.05, 480);
+  camera = new THREE.PerspectiveCamera(SETTINGS.fov, window.innerWidth / window.innerHeight, 0.05, 1400);
   camera.rotation.order = 'YXZ';
   scene.add(camera);
 
@@ -1203,6 +1206,7 @@ export function initEngine(canvas: HTMLCanvasElement, callbacks: EngineUiCallbac
   buildWorld(scene, MAPS.yard);
   FX.init(scene);
   void preloadWeaponModels();
+  void preloadCharacterLibrary();
   buildNav();
   renderer.render(scene, camera);
 
@@ -1228,6 +1232,12 @@ export function destroyEngine(): void {
     if (contextRestoredHandler) renderer.domElement.removeEventListener('webglcontextrestored', contextRestoredHandler);
   }
   modeEnd();
+  cleanupPlayerBody();
+  for (const b of G.bots) {
+    cleanupBotVisuals(b);
+  }
+  G.bots = [];
+  G.targets = [player];
   if (envTexture) {
     envTexture.dispose();
     envTexture = null;
@@ -1248,7 +1258,9 @@ export function setMatchBotLevel(diffId: string): void {
   G.diff = next;
   G.loadout.diff = next.id;
   for (let i = 0; i < G.bots.length; i++) {
-    G.bots[i].skill = rand(next.skillMin, next.skillMax);
+    const b = G.bots[i];
+    const isAlly = !G.mode.ffa && b.team === TEAM.BLUE;
+    b.skill = isAlly ? lerp(next.skillMin, next.skillMax, rand(0.45, 1.0)) : rand(next.skillMin, next.skillMax);
   }
 }
 
@@ -1300,7 +1312,7 @@ export function startMatch(
   G.projectiles.length = 0;
 
   for (const b of G.bots) {
-    if (b.mesh && b.mesh.parent) b.mesh.parent.remove(b.mesh);
+    cleanupBotVisuals(b);
   }
   G.bots = [];
   G.targets = [player];
@@ -1309,8 +1321,12 @@ export function startMatch(
   const extra = mode.br ? 0 : G.map && G.map.size >= 120 ? 4 : G.map && G.map.size >= 95 ? 2 : 0;
   const botCount = mode.bots + extra;
   for (let i = 0; i < botCount; i++) {
-    const team = mode.br ? TEAM.RED : mode.ffa ? i % 2 : i % 2 === 0 ? TEAM.BLUE : TEAM.RED;
-    const bot = createBot(team, rand(G.diff.skillMin, G.diff.skillMax));
+    const team = mode.br ? TEAM.RED : mode.ffa ? i % 2 : i % 2 === 1 ? TEAM.BLUE : TEAM.RED;
+    const isAlly = !mode.ffa && team === TEAM.BLUE;
+    const skill = isAlly
+      ? lerp(G.diff.skillMin, G.diff.skillMax, rand(0.45, 1.0))
+      : rand(G.diff.skillMin, G.diff.skillMax);
+    const bot = createBot(team, skill);
     bot.team = team;
     G.bots.push(bot);
     G.targets.push(bot);
@@ -1401,8 +1417,9 @@ export function quitToMenu(): void {
   clearInputState();
   if (document.pointerLockElement) document.exitPointerLock();
 
+  cleanupPlayerBody();
   for (const b of G.bots) {
-    if (b.mesh && b.mesh.parent) b.mesh.parent.remove(b.mesh);
+    cleanupBotVisuals(b);
   }
   G.bots = [];
   G.targets = [player];

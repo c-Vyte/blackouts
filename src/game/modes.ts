@@ -12,11 +12,11 @@ let domTick = 0;
 
 /* ============ BATTLE ROYALE ZONE ============ */
 const BR_PHASES = [
-  { hold: 24, shrink: 20, ratio: 0.64, dmg: 4 },
-  { hold: 18, shrink: 16, ratio: 0.38, dmg: 7 },
-  { hold: 15, shrink: 14, ratio: 0.2, dmg: 12 },
-  { hold: 12, shrink: 12, ratio: 0.09, dmg: 18 },
-  { hold: 8, shrink: 12, ratio: 0.0, dmg: 26 },
+  { hold: 32, shrink: 28, ratio: 0.64, dmg: 4 },
+  { hold: 24, shrink: 22, ratio: 0.38, dmg: 7 },
+  { hold: 18, shrink: 18, ratio: 0.2, dmg: 12 },
+  { hold: 14, shrink: 15, ratio: 0.09, dmg: 18 },
+  { hold: 10, shrink: 14, ratio: 0.0, dmg: 26 },
 ];
 
 let stormRoot: THREE.Group | null = null;
@@ -82,7 +82,7 @@ function initBrZone(): void {
 
   stormRoot = new THREE.Group();
   stormWallMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(1, 1, 90, 48, 1, true),
+    new THREE.CylinderGeometry(1, 1, 180, 64, 1, true),
     new THREE.MeshBasicMaterial({
       color: 0x2cbdff,
       transparent: true,
@@ -91,10 +91,10 @@ function initBrZone(): void {
       depthWrite: false,
     })
   );
-  stormWallMesh.position.y = 45;
+  stormWallMesh.position.y = 90;
 
   stormFloorMesh = new THREE.Mesh(
-    new THREE.RingGeometry(0.985, 1.005, 48),
+    new THREE.RingGeometry(0.988, 1.004, 64),
     new THREE.MeshBasicMaterial({
       color: 0x72dcff,
       transparent: true,

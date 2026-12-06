@@ -311,7 +311,7 @@ export function MainMenu({
                 <div className="mt-2.5 space-y-1.5">
                   <div className="text-xs font-bold tracking-wider text-white">BATTLE ROYALE DROP KIT</div>
                   <p className="text-[11px] leading-snug text-slate-300">
-                    Parachute drop from 42m with M9 Sidewinder and 1 Frag. Scavenge ground crates and eliminations.
+                    Parachute drop from 115m with M9 Sidewinder and 1 Frag. Scavenge ground crates and eliminations.
                   </p>
                 </div>
               ) : (

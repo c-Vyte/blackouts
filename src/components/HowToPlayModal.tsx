@@ -13,6 +13,7 @@ const CONTROLS: [string, string][] = [
   ['C / CTRL', 'Crouch (more accurate)'],
   ['R', 'Reload'],
   ['I', 'Inspect primary weapon'],
+  ['V', 'Toggle 1st / 3rd person view'],
   ['E', 'Pick up / swap ground weapon or attachment (Battle Royale)'],
   ['1 / 2 / Q', 'Switch weapon'],
   ['G', 'Throw frag grenade'],

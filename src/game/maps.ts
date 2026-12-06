@@ -1270,21 +1270,21 @@ export const MAPS: Record<string, MapDef> = {
   ironvalley: {
     id: 'ironvalley',
     name: 'IRONVALLEY',
-    size: 220,
+    size: 624,
     wallH: 10,
     br: true,
-    desc: 'Erangel & Verdansk style valley: central city blocks, military ridge, lumber yard and farmhouses.',
+    desc: '8x Erangel & Verdansk valley: downtown core, airfield, shipyard, military base, quarry & river towns.',
     skirt: 0x3b4d31,
     flags: [
-      [-64, 0],
+      [-180, 0],
       [0, 0],
-      [64, 0],
+      [180, 0],
     ],
     look: {
       sky: 0x9ec0d6,
       fog: 0xb7cedb,
-      fogNear: 110,
-      fogFar: 320,
+      fogNear: 210,
+      fogFar: 560,
       ground: 0x4b633c,
       wall: 0x5c645a,
     },
@@ -1297,16 +1297,21 @@ export const MAPS: Record<string, MapDef> = {
       const bark = 0x523922;
       const leaf = 0x356936;
       const road = 0x3a3e44;
+      const steel = 0x646f7a;
 
-      // Cross-valley paved roads (non-solid visual guides connecting POIs)
-      block(0, 0, 0, 210, 0.04, 7.5, road, { solid: false });
-      block(0, 0, 0, 7.5, 0.04, 210, road, { solid: false });
-      for (let i = -96; i <= 96; i += 12) {
-        block(i, 0.01, 0, 4.5, 0.03, 0.25, 0xd8c982, { solid: false });
-        block(0, 0.01, i, 0.25, 0.03, 4.5, 0xd8c982, { solid: false });
+      // Cross-valley paved highways & outer ring loop connecting all POIs
+      block(0, 0, 0, 608, 0.04, 8.5, road, { solid: false });
+      block(0, 0, 0, 8.5, 0.04, 608, road, { solid: false });
+      block(0, 0, -185, 380, 0.04, 7.0, road, { solid: false });
+      block(0, 0, 185, 380, 0.04, 7.0, road, { solid: false });
+      block(-185, 0, 0, 7.0, 0.04, 380, road, { solid: false });
+      block(185, 0, 0, 7.0, 0.04, 380, road, { solid: false });
+      for (let i = -288; i <= 288; i += 14) {
+        block(i, 0.01, 0, 5.2, 0.03, 0.25, 0xd8c982, { solid: false });
+        block(0, 0.01, i, 0.25, 0.03, 5.2, 0xd8c982, { solid: false });
       }
 
-      // Downtown City Plaza near center-west (-26, 22) & center-east (26, -22)
+      // Downtown City Plaza near center-west & center-east
       const city = { wall: conc, roof: concDark, stair: concDark };
       const town = { wall: brick, roof, stair: wood };
       house(-28, 22, 16, 12, 4.0, 'es', city, { doorW: 3.8, stairs: 'n' });
@@ -1326,7 +1331,7 @@ export const MAPS: Record<string, MapDef> = {
         block(cx, 0, cz, 5.5, 1.3, 1.2, concDark);
       }
 
-      // NW Military Compound (-66, -64) with perimeter wall, barracks & sniper tower
+      // Inner NW Military Compound (-66, -64)
       wallRun('x', -86, -88, -44, 3.0, concDark, [{ c: -66, w: 6, type: 'door' }], 0.8);
       wallRun('x', -42, -88, -44, 3.0, concDark, [{ c: -66, w: 6, type: 'door' }], 0.8);
       wallRun('z', -88, -86, -42, 3.0, concDark, [{ c: -64, w: 6, type: 'door' }], 0.8);
@@ -1336,50 +1341,120 @@ export const MAPS: Record<string, MapDef> = {
       container(-74, -50, 11, 2.6, 2.6, 0x437c4d, 0);
       container(-56, -74, 11, 2.6, 2.6, 0x45739c, 0);
 
-      // SE Industrial Lumber & Depot Yard (66, 64)
+      // Inner SE Industrial Lumber & Depot Yard (66, 64)
       house(64, 58, 22, 14, 4.8, 'nw', { wall: 0x737d87, roof: concDark }, { doorW: 4.4, parapet: false });
       house(78, 82, 13, 10, 3.4, 'nw', town, { doorW: 3.4, stairs: 's' });
       container(48, 74, 12, 2.6, 2.6, 0x9e4b42, 0);
       container(48, 74, 12, 2.6, 2.6, 0xa86730, 2.6);
       container(82, 46, 2.6, 12, 2.6, 0x45739c, 0);
 
-      // NE Radio Hill & Twin Barns (68, -66) & SW Farmstead (-68, 66)
+      // Inner NE Radio Hill & SW Farmstead
       house(68, -68, 15, 11, 3.8, 'ws', town, { doorW: 3.8, stairs: 'e' });
       house(86, -48, 11, 10, 3.4, 'w', town, { doorW: 3.4 });
       addCylinder(52, 0, -76, 2.4, 5.2, 0x9aa2aa, true);
       addCylinder(58, 0, -76, 2.4, 5.2, 0x9aa2aa, true);
-
       house(-68, 68, 14, 11, 3.6, 'en', town, { doorW: 3.6, stairs: 'w' });
       house(-86, 48, 11, 10, 3.4, 'e', town, { doorW: 3.4 });
       house(0, 82, 15, 11, 3.6, 'n', city, { doorW: 3.6, stairs: 'e' });
       house(0, -82, 15, 11, 3.6, 's', city, { doorW: 3.6, stairs: 'w' });
 
-      // Highway convoy trucks & barriers
+      // === OUTER 8x EXPANSION POIs ===
+
+      // 1. Far NW Airfield & Hangars (-215, -215)
+      block(-215, 0, -238, 136, 0.04, 14, road, { solid: false });
+      for (let rx = -270; rx <= -160; rx += 16) block(rx, 0.01, -238, 6, 0.03, 0.4, 0xebeff2, { solid: false });
+      house(-250, -210, 22, 15, 5.0, 'ns', { wall: steel, roof: concDark }, { doorW: 5.2, parapet: false });
+      house(-205, -210, 22, 15, 5.0, 'ns', { wall: steel, roof: concDark }, { doorW: 5.2, parapet: false });
+      house(-164, -206, 14, 12, 4.2, 'ws', city, { doorW: 3.8, stairs: 'e' });
+      addCylinder(-162, 0, -264, 2.8, 5.6, 0x9aa2aa, true);
+      addCylinder(-172, 0, -264, 2.8, 5.6, 0x9aa2aa, true);
+      container(-232, -262, 12, 2.6, 2.6, 0x437c4d, 0);
+      container(-202, -262, 12, 2.6, 2.6, 0x45739c, 0);
+      truckProp(-230, -238, true, 0x5c6e58, 0x3b4a39);
+
+      // 2. Far NE Power Plant & Quarry (215, -215)
+      for (const [sx, sz] of [
+        [200, -240],
+        [226, -240],
+        [200, -214],
+        [226, -214],
+      ]) {
+        addCylinder(sx, 0, sz, 4.2, 8.0, conc, true);
+        block(sx, 8.0, sz, 5.2, 0.35, 5.2, concDark, { solid: false });
+      }
+      house(248, -196, 18, 14, 4.2, 'wn', city, { doorW: 4.2, stairs: 's' });
+      house(182, -182, 15, 11, 3.8, 'es', town, { doorW: 3.8 });
+      container(216, -172, 12, 2.6, 2.6, 0xa86730, 0);
+      container(238, -262, 12, 2.6, 2.6, 0x9e4b42, 0);
+      barrier(214, -194, 7, false);
+
+      // 3. Far SE Port Shipyard & Container Yard (215, 215)
+      house(192, 224, 24, 15, 5.0, 'ew', { wall: 0x737d87, roof: concDark }, { doorW: 4.8, parapet: false });
+      house(246, 200, 20, 14, 4.6, 'ns', city, { doorW: 4.4, stairs: 'w' });
+      const portCols = [0x45739c, 0x9e4b42, 0x437c4d, 0xbfa037, 0xa86730];
+      for (let ci = 0; ci < 5; ci++) {
+        const cx = 178 + (ci % 3) * 26;
+        const cz = 172 + Math.floor(ci / 3) * 16;
+        container(cx, cz, 12, 2.6, 2.6, portCols[ci % portCols.length], 0);
+        if (ci % 2 === 0) container(cx, cz, 12, 2.6, 2.6, portCols[(ci + 2) % portCols.length], 2.6);
+      }
+      for (const px of [210, 228]) {
+        for (const pz of [246, 258]) block(px, 0, pz, 1.2, 8.5, 1.2, 0xc29e38);
+        block(px, 8.5, 252, 1.4, 1.1, 14, 0xc29e38);
+      }
+      block(219, 9.6, 252, 22, 1.0, 1.6, 0xc29e38);
+
+      // 4. Far SW Metro Town & Hospital (-215, 215)
+      house(-215, 222, 22, 15, 4.2, 'nes', city, { doorW: 4.2, stairs: 'w' });
+      house(-250, 205, 15, 11, 3.8, 'e', town, { doorW: 3.6, stairs: 'n' });
+      house(-178, 205, 15, 11, 3.8, 'w', town, { doorW: 3.6, stairs: 's' });
+      house(-215, 256, 16, 12, 3.8, 'n', city, { doorW: 3.8 });
+      house(-252, 248, 14, 11, 3.6, 'en', town, { doorW: 3.6 });
+      house(-178, 248, 14, 11, 3.6, 'wn', town, { doorW: 3.6 });
+      marketStall(-215, 198, true, 0xa83a2e, wood);
+      truckProp(-235, 185, true, 0xe8edf2, 0x9e4b42);
+
+      // 5. Four Cardinal Outer Villages & Checkpoints
+      house(-18, -225, 16, 12, 3.8, 'es', town, { doorW: 3.8, stairs: 'n' });
+      house(20, -238, 14, 11, 3.6, 'ws', city, { doorW: 3.6 });
+      house(-18, 225, 16, 12, 3.8, 'en', town, { doorW: 3.8, stairs: 's' });
+      house(20, 238, 14, 11, 3.6, 'wn', city, { doorW: 3.6 });
+      house(-235, -20, 16, 12, 3.8, 'se', town, { doorW: 3.8, stairs: 'w' });
+      house(-245, 22, 14, 11, 3.6, 'ne', city, { doorW: 3.6 });
+      house(235, -20, 16, 12, 3.8, 'sw', city, { doorW: 3.8, stairs: 'e' });
+      house(245, 22, 14, 11, 3.6, 'nw', town, { doorW: 3.6 });
+
+      // Highway convoy trucks & mid-field barns
       truckProp(-24, 0, true, 0x5c6e58, 0x3b4a39);
       truckProp(28, 0, true, 0x7a6a4a, 0x4d5a42);
       truckProp(0, -34, false, 0x626870, 0x45739c);
       truckProp(0, 36, false, 0x8b5a42, 0x5c4234);
+      truckProp(-135, 0, true, 0x5c6e58, 0x3b4a39);
+      truckProp(135, 0, true, 0x7a6a4a, 0x4d5a42);
+      truckProp(0, -145, false, 0x626870, 0x45739c);
+      truckProp(0, 145, false, 0x8b5a42, 0x5c4234);
 
       const rnd = seededRand(8101);
-      // Natural trees & rock cover across open fields
-      for (let i = 0; i < 42; i++) {
-        const tx = -98 + rnd() * 196;
-        const tz = -98 + rnd() * 196;
+      // Natural trees & granite boulders across the vast 8x valley
+      for (let i = 0; i < 165; i++) {
+        const tx = -296 + rnd() * 592;
+        const tz = -296 + rnd() * 592;
         if (Math.abs(tx) < 12 || Math.abs(tz) < 12) continue;
+        if (Math.abs(Math.abs(tx) - 185) < 9 || Math.abs(Math.abs(tz) - 185) < 9) continue;
         let blocked = false;
         for (const c of COLLIDERS) {
-          if (tx > c.minX - 3.5 && tx < c.maxX + 3.5 && tz > c.minZ - 3.5 && tz < c.maxZ + 3.5) {
+          if (tx > c.minX - 4 && tx < c.maxX + 4 && tz > c.minZ - 4 && tz < c.maxZ + 4) {
             blocked = true;
             break;
           }
         }
         if (blocked) continue;
         if (i % 3 === 0) {
-          block(tx, 0, tz, 2.6 + rnd() * 2, 1.3 + rnd() * 0.9, 2.2 + rnd() * 2, 0x737980);
+          block(tx, 0, tz, 3.0 + rnd() * 2.5, 1.5 + rnd() * 1.1, 2.6 + rnd() * 2.5, 0x737980);
         } else {
-          const th = 8.5 + rnd() * 4;
-          addCylinder(tx, 0, tz, 0.7, th, bark, true);
-          block(tx, th - 2.4, tz, 5.6, 2.4, 5.6, leaf, { solid: false });
+          const th = 9.0 + rnd() * 5;
+          addCylinder(tx, 0, tz, 0.75, th, bark, true);
+          block(tx, th - 2.6, tz, 6.2, 2.6, 6.2, leaf, { solid: false });
         }
       }
 
@@ -1390,15 +1465,19 @@ export const MAPS: Record<string, MapDef> = {
         [42, 16, 2, 1.5],
         [-84, 0, 3, 1.5],
         [84, 0, 3, 1.5],
+        [-130, -130, 3, 1.5],
+        [130, 130, 3, 1.5],
+        [-130, 130, 3, 1.5],
+        [130, -130, 3, 1.5],
       ]) {
         crateStack(bx, bz, n, sz);
       }
 
-      // Outer mountain/skyline ridges
-      for (let i = 0; i < 28; i++) {
+      // Outer mountain skyline ridges beyond 624m boundary
+      for (let i = 0; i < 38; i++) {
         const a = rnd() * Math.PI * 2;
-        const r = 135 + rnd() * 110;
-        block(Math.cos(a) * r, -1, Math.sin(a) * r, 24 + rnd() * 34, 10 + rnd() * 28, 24 + rnd() * 34, 0x475946, {
+        const r = 355 + rnd() * 210;
+        block(Math.cos(a) * r, -1, Math.sin(a) * r, 38 + rnd() * 64, 20 + rnd() * 48, 38 + rnd() * 64, 0x475946, {
           solid: false,
           rotY: rnd() * 3,
         });
@@ -1409,21 +1488,21 @@ export const MAPS: Record<string, MapDef> = {
   scorchbasin: {
     id: 'scorchbasin',
     name: 'SCORCH BASIN',
-    size: 220,
+    size: 624,
     wallH: 10,
     br: true,
-    desc: 'Miramar-style arid badlands with refinery silos, adobe haciendas, and mesa sniper towers.',
+    desc: '8x Miramar badlands: central oasis, mega-refineries, canyon estates, rail depot & mesa towers.',
     skirt: 0xb39162,
     flags: [
-      [-64, 16],
+      [-180, 20],
       [0, 0],
-      [64, -16],
+      [180, -20],
     ],
     look: {
       sky: 0xc8dced,
       fog: 0xe3cca6,
-      fogNear: 115,
-      fogFar: 330,
+      fogNear: 220,
+      fogFar: 580,
       ground: 0xc7a777,
       wall: 0xa6875c,
     },
@@ -1438,9 +1517,13 @@ export const MAPS: Record<string, MapDef> = {
 
       const hm = { wall: adobe, roof, stair: adobeDark };
 
-      // Desert highway & cross trails
-      block(0, 0, 0, 210, 0.04, 8, road, { solid: false });
-      block(0, 0, 0, 8, 0.04, 210, road, { solid: false });
+      // Desert highway & outer canyon ring trail
+      block(0, 0, 0, 608, 0.04, 8.5, road, { solid: false });
+      block(0, 0, 0, 8.5, 0.04, 608, road, { solid: false });
+      block(0, 0, -185, 380, 0.04, 7.0, road, { solid: false });
+      block(0, 0, 185, 380, 0.04, 7.0, road, { solid: false });
+      block(-185, 0, 0, 7.0, 0.04, 380, road, { solid: false });
+      block(185, 0, 0, 7.0, 0.04, 380, road, { solid: false });
 
       // Central Oasis Plaza & Market
       block(0, 0, 0, 7.5, 0.7, 7.5, adobeDark);
@@ -1448,7 +1531,7 @@ export const MAPS: Record<string, MapDef> = {
         marketStall(x, x > 0 ? 11 : -11, true, x % 16 === 0 ? 0xa83a2e : 0x2e5a8a, 0x6b4a2a);
       }
 
-      // 4 Major Desert Settlements + Hacienda
+      // Inner Valley Settlements
       const settlements: [number, number, number, number, number, string, ('n' | 's' | 'e' | 'w') | null][] = [
         [-34, -32, 16, 12, 3.8, 'es', 'n'],
         [-58, -28, 12, 10, 3.4, 'ew', null],
@@ -1467,7 +1550,7 @@ export const MAPS: Record<string, MapDef> = {
         house(h[0], h[1], h[2], h[3], h[4], h[5], hm, { stairs: h[6] || undefined });
       }
 
-      // Oil Refinery Compound in NW (-64, -68)
+      // Inner Oil Refinery Compound (-64, -68)
       for (const [sx, sz] of [
         [-72, -76],
         [-58, -76],
@@ -1479,10 +1562,12 @@ export const MAPS: Record<string, MapDef> = {
       }
       house(-42, -68, 14, 11, 4.0, 'ws', { wall: steel, roof: rust, stair: steel }, { doorW: 3.8, stairs: 'n' });
 
-      // Sniper Overlook Towers in SE (64, 68) and Center-North (-18, 42)
+      // Inner Sniper Overlook Towers
       for (const [tx, tz] of [
         [66, 68],
         [-24, 44],
+        [-210, 140],
+        [210, -140],
       ]) {
         for (const [lx, lz] of [
           [-2.5, -2.5],
@@ -1498,26 +1583,78 @@ export const MAPS: Record<string, MapDef> = {
         stairRun(tx - 3.4 - 11 * 1.0, tz, 'e', 11, 5.6 / 11, 1.0, 2.2, adobeDark);
       }
 
+      // === OUTER 8x DESERT REGIONS ===
+
+      // 1. Far NW Mega Petrochemical Refinery (-215, -215)
+      for (const [sx, sz] of [
+        [-235, -238],
+        [-212, -238],
+        [-235, -212],
+        [-212, -212],
+        [-190, -238],
+        [-190, -212],
+      ]) {
+        addCylinder(sx, 0, sz, 3.6, 7.2, steel, true);
+        block(sx, 7.2, sz, 4.6, 0.32, 4.6, rust, { solid: false });
+      }
+      house(-245, -182, 20, 13, 4.4, 'ne', { wall: steel, roof: rust, stair: steel }, { doorW: 4.2, stairs: 'w' });
+      container(-180, -182, 12, 2.6, 2.6, rust, 0);
+      container(-180, -182, 12, 2.6, 2.6, steel, 2.6);
+
+      // 2. Far NE Canyon Hacienda Estate (215, -215)
+      wallRun('x', -245, 185, 245, 3.0, adobeDark, [{ c: 215, w: 6.5, type: 'door' }], 0.8);
+      wallRun('x', -185, 185, 245, 3.0, adobeDark, [{ c: 215, w: 6.5, type: 'door' }], 0.8);
+      wallRun('z', 185, -245, -185, 3.0, adobeDark, [{ c: -215, w: 6.5, type: 'door' }], 0.8);
+      wallRun('z', 245, -245, -185, 3.0, adobeDark, [{ c: -215, w: 6.5, type: 'door' }], 0.8);
+      house(215, -215, 20, 14, 4.2, 'nesw', hm, { doorW: 4.0, stairs: 'n' });
+      house(170, -230, 14, 11, 3.6, 'es', hm, { doorW: 3.6 });
+      house(258, -200, 14, 11, 3.6, 'ws', hm, { doorW: 3.6 });
+
+      // 3. Far SE Desert Rail Yard & Depot (215, 215)
+      house(205, 205, 22, 14, 4.6, 'nw', { wall: steel, roof, stair: steel }, { doorW: 4.4, stairs: 'e' });
+      house(242, 232, 16, 12, 3.8, 'wn', hm, { doorW: 3.8 });
+      house(178, 242, 14, 11, 3.6, 'ne', hm, { doorW: 3.6 });
+      container(235, 185, 12, 2.6, 2.6, rust, 0);
+      container(205, 248, 12, 2.6, 2.6, 0xbfa037, 0);
+      truckProp(222, 226, true, 0x7a6a4a, 0x5c4f38);
+
+      // 4. Far SW Pueblo Ruins & Oasis (-215, 215)
+      house(-205, 210, 18, 13, 4.0, 'es', hm, { doorW: 4.0, stairs: 'n' });
+      house(-240, 230, 16, 12, 3.8, 'ne', hm, { doorW: 3.6 });
+      house(-180, 245, 15, 11, 3.6, 'nw', hm, { doorW: 3.6, stairs: 'w' });
+      house(-235, 185, 14, 10, 3.4, 'se', hm, { doorW: 3.4 });
+      marketStall(-212, 234, true, 0xa83a2e, 0x6b4a2a);
+      marketStall(-226, 234, true, 0xc9902f, 0x6b4a2a);
+
+      // 5. Four Cardinal Desert Outposts
+      house(0, -235, 16, 12, 3.8, 'sew', hm, { doorW: 3.8, stairs: 'n' });
+      house(0, 235, 16, 12, 3.8, 'new', hm, { doorW: 3.8, stairs: 's' });
+      house(-235, 0, 16, 12, 3.8, 'nes', hm, { doorW: 3.8, stairs: 'w' });
+      house(235, 0, 16, 12, 3.8, 'nws', hm, { doorW: 3.8, stairs: 'e' });
+
       // Convoy trucks & sandstone mesa boulders
       truckProp(-46, 0, true, 0x7a6a4a, 0x5c4f38);
       truckProp(46, 0, true, 0x4d6a52, 0x7a6a4a);
       truckProp(0, -44, false, 0x8a5b3e, 0x62432e);
       truckProp(0, 44, false, 0x6e7362, 0x4b4f43);
+      truckProp(-135, 0, true, 0x7a6a4a, 0x5c4f38);
+      truckProp(135, 0, true, 0x4d6a52, 0x7a6a4a);
 
       const rnd = seededRand(4119);
-      for (let i = 0; i < 36; i++) {
-        const rx = -98 + rnd() * 196;
-        const rz = -98 + rnd() * 196;
+      for (let i = 0; i < 145; i++) {
+        const rx = -296 + rnd() * 592;
+        const rz = -296 + rnd() * 592;
         if (Math.abs(rx) < 12 || Math.abs(rz) < 12) continue;
+        if (Math.abs(Math.abs(rx) - 185) < 9 || Math.abs(Math.abs(rz) - 185) < 9) continue;
         let bad = false;
         for (const c of COLLIDERS) {
-          if (rx > c.minX - 4 && rx < c.maxX + 4 && rz > c.minZ - 4 && rz < c.maxZ + 4) {
+          if (rx > c.minX - 4.5 && rx < c.maxX + 4.5 && rz > c.minZ - 4.5 && rz < c.maxZ + 4.5) {
             bad = true;
             break;
           }
         }
         if (bad) continue;
-        block(rx, 0, rz, 3.2 + rnd() * 4, 1.4 + rnd() * 2.2, 3.0 + rnd() * 4, mesa);
+        block(rx, 0, rz, 3.6 + rnd() * 5.2, 1.5 + rnd() * 2.6, 3.4 + rnd() * 5.0, mesa);
       }
 
       for (const [x, z, len, rot] of [
@@ -1527,15 +1664,19 @@ export const MAPS: Record<string, MapDef> = {
         [22, -14, 6, true],
         [-48, 34, 7, false],
         [48, -34, 7, false],
+        [-130, 0, 7, true],
+        [130, 0, 7, true],
+        [0, -130, 7, false],
+        [0, 130, 7, false],
       ] as [number, number, number, boolean][]) {
         barrier(x, z, len, rot);
       }
 
       // Outer canyon mesas
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 36; i++) {
         const a = rnd() * Math.PI * 2;
-        const r = 138 + rnd() * 110;
-        block(Math.cos(a) * r, -1, Math.sin(a) * r, 24 + rnd() * 38, 12 + rnd() * 30, 24 + rnd() * 38, mesa, {
+        const r = 355 + rnd() * 220;
+        block(Math.cos(a) * r, -1, Math.sin(a) * r, 38 + rnd() * 64, 20 + rnd() * 52, 38 + rnd() * 64, mesa, {
           solid: false,
           rotY: rnd() * 3,
         });
@@ -1546,21 +1687,21 @@ export const MAPS: Record<string, MapDef> = {
   blacksite: {
     id: 'blacksite',
     name: 'BLACKSITE ISLAND',
-    size: 170,
+    size: 480,
     wallH: 10,
     br: true,
-    desc: 'Rebirth-style fast island fortress: central prison block, harbor docks, helipad and bunkers.',
+    desc: '8x fortified island: central prison citadel, naval drydocks, bio-labs, radar cliffs & helipads.',
     skirt: 0x1d3142,
     flags: [
-      [-48, -14],
+      [-136, -24],
       [0, 0],
-      [48, 14],
+      [136, 24],
     ],
     look: {
       sky: 0x84a5be,
       fog: 0x94b0c4,
-      fogNear: 95,
-      fogFar: 265,
+      fogNear: 180,
+      fogFar: 460,
       ground: 0x4b5159,
       wall: 0x69717a,
     },
@@ -1569,14 +1710,22 @@ export const MAPS: Record<string, MapDef> = {
       const concDark = 0x4f565f;
       const steel = 0x646f7a;
       const trim = 0xd3742f;
+      const road = 0x3b4048;
       const hm = { wall: conc, roof: concDark, stair: steel };
+
+      // Island perimeter road ring & main crossways
+      block(0, 0, 0, 464, 0.04, 7.5, road, { solid: false });
+      block(0, 0, 0, 7.5, 0.04, 464, road, { solid: false });
+      block(0, 0, -135, 280, 0.04, 6.5, road, { solid: false });
+      block(0, 0, 135, 280, 0.04, 6.5, road, { solid: false });
+      block(-135, 0, 0, 6.5, 0.04, 280, road, { solid: false });
+      block(135, 0, 0, 6.5, 0.04, 280, road, { solid: false });
 
       // Central 2-level Fortress / Prison Courtyard Block (cx=0, cz=0)
       wallRun('x', -14, -18, 18, 3.8, conc, [{ c: 0, w: 5.2, type: 'door' }], 0.7);
       wallRun('x', 14, -18, 18, 3.8, conc, [{ c: 0, w: 5.2, type: 'door' }], 0.7);
       wallRun('z', -18, -14, 14, 3.8, conc, [{ c: 0, w: 5.2, type: 'door' }], 0.7);
       wallRun('z', 18, -14, 14, 3.8, conc, [{ c: 0, w: 5.2, type: 'door' }], 0.7);
-      // Courtyard interior pillars & low cover
       for (const [px, pz] of [
         [-9, -7],
         [9, -7],
@@ -1592,7 +1741,7 @@ export const MAPS: Record<string, MapDef> = {
       house(-28, 0, 14, 18, 3.8, 'ew', hm, { doorW: 4.0, stairs: 'n' });
       house(28, 0, 14, 18, 3.8, 'ew', hm, { doorW: 4.0, stairs: 's' });
 
-      // North Harbor Docks & Cargo Containers
+      // Inner Harbor Docks & Cargo Containers
       const contCols = [0x45739c, 0x9e4b42, 0x437c4d, 0xbfa037, 0xa86730];
       const rnd = seededRand(6161);
       for (const cx of [-52, -30, -8, 14, 36, 54]) {
@@ -1606,21 +1755,66 @@ export const MAPS: Record<string, MapDef> = {
       house(-58, -18, 16, 12, 4.2, 'es', hm, { doorW: 4.0, parapet: false });
       house(58, -18, 16, 12, 4.2, 'ws', hm, { doorW: 4.0, parapet: false });
 
-      // South Helipad & Command Bunkers
-      const hx = 0;
-      const hz = 46;
-      block(hx, 0, hz, 20, 2.2, 16, concDark);
-      block(hx - 2.2, 2.21, hz, 0.65, 0.04, 5.2, 0xf2f6f8, { solid: false });
-      block(hx + 2.2, 2.21, hz, 0.65, 0.04, 5.2, 0xf2f6f8, { solid: false });
-      block(hx, 2.21, hz, 4.4, 0.04, 0.7, 0xf2f6f8, { solid: false });
-      block(hx, 2.21, hz - 7.0, 16, 0.04, 0.35, trim, { solid: false });
-      stairRun(hx - 10 - 5 * 1.0, hz, 'e', 5, 2.2 / 5, 1.0, 2.8, steel);
-      stairRun(hx + 10 + 5 * 1.0, hz, 'w', 5, 2.2 / 5, 1.0, 2.8, steel);
+      // South Helipad #1 & Command Bunkers
+      for (const [hx, hz] of [
+        [0, 46],
+        [-170, 168],
+      ]) {
+        block(hx, 0, hz, 20, 2.2, 16, concDark);
+        block(hx - 2.2, 2.21, hz, 0.65, 0.04, 5.2, 0xf2f6f8, { solid: false });
+        block(hx + 2.2, 2.21, hz, 0.65, 0.04, 5.2, 0xf2f6f8, { solid: false });
+        block(hx, 2.21, hz, 4.4, 0.04, 0.7, 0xf2f6f8, { solid: false });
+        block(hx, 2.21, hz - 7.0, 16, 0.04, 0.35, trim, { solid: false });
+        stairRun(hx - 10 - 5 * 1.0, hz, 'e', 5, 2.2 / 5, 1.0, 2.8, steel);
+        stairRun(hx + 10 + 5 * 1.0, hz, 'w', 5, 2.2 / 5, 1.0, 2.8, steel);
+      }
 
       house(-50, 44, 16, 12, 3.6, 'ne', hm, { doorW: 3.8, stairs: 'w' });
       house(50, 44, 16, 12, 3.6, 'nw', hm, { doorW: 3.8, stairs: 'e' });
       house(-32, 68, 14, 10, 3.4, 'ne', hm, { doorW: 3.4 });
       house(32, 68, 14, 10, 3.4, 'nw', hm, { doorW: 3.4 });
+
+      // === OUTER 8x ISLAND SECTORS ===
+
+      // 1. Far NW Chemical Bio-Lab (-168, -168)
+      house(-168, -162, 20, 14, 4.2, 'es', hm, { doorW: 4.2, stairs: 'n' });
+      house(-196, -186, 15, 11, 3.8, 'es', hm, { doorW: 3.8 });
+      for (const [tx, tz] of [
+        [-144, -188],
+        [-156, -188],
+        [-144, -174],
+        [-156, -174],
+      ]) {
+        addCylinder(tx, 0, tz, 2.5, 5.2, steel, true);
+        block(tx, 5.2, tz, 3.4, 0.25, 3.4, trim, { solid: false });
+      }
+
+      // 2. Far NE Naval Shipyard & Drydock (168, -168)
+      house(162, -182, 22, 14, 4.8, 'ws', hm, { doorW: 4.4, parapet: false });
+      house(192, -152, 16, 12, 4.0, 'wn', hm, { doorW: 3.8, stairs: 'e' });
+      for (let ci = 0; ci < 6; ci++) {
+        const cx = 148 + (ci % 3) * 20;
+        const cz = -150 - Math.floor(ci / 3) * 14;
+        container(cx, cz, 12, 2.6, 2.6, contCols[ci % contCols.length], 0);
+      }
+
+      // 3. Far SE Coastal Radar Battery & Bunkers (168, 168)
+      house(165, 168, 18, 13, 4.0, 'nw', hm, { doorW: 4.0, stairs: 's' });
+      house(192, 194, 15, 11, 3.8, 'nw', hm, { doorW: 3.6 });
+      house(145, 196, 14, 10, 3.6, 'ne', hm, { doorW: 3.4 });
+      addCylinder(195, 0, 150, 2.6, 5.6, steel, true);
+      block(195, 5.6, 150, 4.8, 2.4, 0.45, 0xd8e0e6, { solid: false, rotY: 0.7 });
+
+      // 4. Far SW Living Quarters & Barracks (-168, 168)
+      house(-198, 145, 15, 11, 3.8, 'es', hm, { doorW: 3.6, stairs: 'w' });
+      house(-142, 198, 15, 11, 3.8, 'nw', hm, { doorW: 3.6 });
+      house(-198, 198, 16, 12, 3.8, 'ne', hm, { doorW: 3.8 });
+
+      // Cardinal Coastal Checkpoints
+      house(0, -182, 16, 12, 3.8, 'sew', hm, { doorW: 3.8, stairs: 'n' });
+      house(0, 182, 16, 12, 3.8, 'new', hm, { doorW: 3.8, stairs: 's' });
+      house(-182, 0, 16, 12, 3.8, 'nes', hm, { doorW: 3.8, stairs: 'w' });
+      house(182, 0, 16, 12, 3.8, 'nws', hm, { doorW: 3.8, stairs: 'e' });
 
       // Fuel tanks & cover crates
       addCylinder(-44, 0, 16, 2.2, 4.2, steel, true);
@@ -1632,15 +1826,34 @@ export const MAPS: Record<string, MapDef> = {
         [38, -22, 3, 1.4],
         [-68, 12, 2, 1.5],
         [68, -12, 2, 1.5],
+        [-115, -115, 3, 1.5],
+        [115, 115, 3, 1.5],
       ]) {
         crateStack(x, z, n, sz);
       }
 
+      for (let i = 0; i < 65; i++) {
+        const bx = -225 + rnd() * 450;
+        const bz = -225 + rnd() * 450;
+        if (Math.abs(bx) < 80 && Math.abs(bz) < 80) continue;
+        if (Math.abs(bx) < 10 || Math.abs(bz) < 10) continue;
+        let bad = false;
+        for (const c of COLLIDERS) {
+          if (bx > c.minX - 4 && bx < c.maxX + 4 && bz > c.minZ - 4 && bz < c.maxZ + 4) {
+            bad = true;
+            break;
+          }
+        }
+        if (bad) continue;
+        if (i % 2 === 0) barrier(bx, bz, 5.5, i % 4 === 0);
+        else crateStack(bx, bz, 2, 1.5);
+      }
+
       // Coastal cliff & sea freighter silhouettes
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 32; i++) {
         const a = rnd() * Math.PI * 2;
-        const r = 108 + rnd() * 80;
-        block(Math.cos(a) * r, -1, Math.sin(a) * r, 14 + rnd() * 24, 6 + rnd() * 24, 14 + rnd() * 24, 0x2a3b4c, {
+        const r = 275 + rnd() * 165;
+        block(Math.cos(a) * r, -1, Math.sin(a) * r, 24 + rnd() * 40, 12 + rnd() * 36, 24 + rnd() * 40, 0x2a3b4c, {
           solid: false,
           rotY: rnd() * 3,
         });
@@ -1651,21 +1864,21 @@ export const MAPS: Record<string, MapDef> = {
   frostpeak: {
     id: 'frostpeak',
     name: 'FROSTPEAK RIDGE',
-    size: 200,
+    size: 566,
     wallH: 10,
     br: true,
-    desc: 'Vikendi-style alpine tundra with timber lodge, frozen airstrip, hangars and radar outposts.',
+    desc: '8x Vikendi alpine tundra: frozen airfield, cosmodrome launchpad, ski resort village & castle keep.',
     skirt: 0xc2d5e3,
     flags: [
-      [-58, 0],
+      [-160, 0],
       [0, 0],
-      [58, 0],
+      [160, 0],
     ],
     look: {
       sky: 0xb7d5e8,
       fog: 0xd0e3ef,
-      fogNear: 105,
-      fogFar: 300,
+      fogNear: 200,
+      fogFar: 540,
       ground: 0xdfeaf2,
       wall: 0x677c8c,
     },
@@ -1678,29 +1891,80 @@ export const MAPS: Record<string, MapDef> = {
       const orange = 0xd96b27;
       const tarmac = 0x3b434b;
 
-      // Central Frozen Airstrip Runway running West <-> East (clear centerline)
-      block(0, 0, 0, 170, 0.04, 12, tarmac, { solid: false });
-      for (let x = -72; x <= 72; x += 14) {
-        block(x, 0.01, 0, 5.5, 0.03, 0.35, 0xe8edf2, { solid: false });
+      // Central Frozen Airstrip Runway & Cross Alpine Highway
+      block(0, 0, 0, 536, 0.04, 12, tarmac, { solid: false });
+      block(0, 0, 0, 8.0, 0.04, 536, tarmac, { solid: false });
+      for (let x = -252; x <= 252; x += 16) {
+        block(x, 0.01, 0, 6.0, 0.03, 0.35, 0xe8edf2, { solid: false });
       }
+      block(0, 0, -165, 340, 0.04, 6.5, tarmac, { solid: false });
+      block(0, 0, 165, 340, 0.04, 6.5, tarmac, { solid: false });
+      block(-165, 0, 0, 6.5, 0.04, 340, tarmac, { solid: false });
+      block(165, 0, 0, 6.5, 0.04, 340, tarmac, { solid: false });
 
-      // North Grand Alpine Lodge (-4, -36) & Flanking Hangars
+      // Inner Alpine Lodge & Flanking Hangars
       const lodgeM = { wall: timber, roof: slate, stair: timber };
       const labM = { wall: lab, roof: slate, stair: slate };
       house(0, -34, 24, 14, 4.2, 'sew', lodgeM, { doorW: 4.4, stairs: 'n' });
       house(-46, -24, 18, 13, 4.6, 'sn', labM, { doorW: 4.6, parapet: false });
       house(46, -24, 18, 13, 4.6, 'sn', labM, { doorW: 4.6, parapet: false });
 
-      // South Bunker Complex & Village Cabins
+      // Inner South Bunker Complex & Village Cabins
       house(0, 36, 22, 13, 4.2, 'new', labM, { doorW: 4.4, stairs: 's' });
       house(-46, 26, 15, 11, 3.6, 'en', lodgeM, { doorW: 3.6, stairs: 'w' });
       house(46, 26, 15, 11, 3.6, 'wn', lodgeM, { doorW: 3.6, stairs: 'e' });
 
-      // Far Quadrant Outposts
+      // Inner Quadrant Outposts
       house(-68, -64, 14, 11, 3.6, 'es', lodgeM, { doorW: 3.6 });
       house(68, -64, 14, 11, 3.6, 'ws', labM, { doorW: 3.6 });
       house(-68, 64, 14, 11, 3.6, 'en', labM, { doorW: 3.6 });
       house(68, 64, 14, 11, 3.6, 'wn', lodgeM, { doorW: 3.6 });
+
+      // === OUTER 8x TUNDRA REGIONS ===
+
+      // 1. Far NW Cosmodrome Launch Pad (-195, -195)
+      block(-195, 0, -195, 28, 2.4, 24, tarmac);
+      stairRun(-195 - 14 - 6 * 1.0, -195, 'e', 6, 2.4 / 6, 1.0, 3.0, slate);
+      stairRun(-195 + 14 + 6 * 1.0, -195, 'w', 6, 2.4 / 6, 1.0, 3.0, slate);
+      for (const [sx, sz] of [
+        [-224, -220],
+        [-224, -170],
+        [-166, -220],
+        [-166, -170],
+      ]) {
+        addCylinder(sx, 0, sz, 2.6, 6.2, 0xd8e0e6, true);
+        block(sx, 6.2, sz, 3.6, 0.3, 3.6, orange, { solid: false });
+      }
+      house(-195, -234, 18, 12, 4.0, 'sew', labM, { doorW: 4.0, stairs: 'n' });
+
+      // 2. Far NE Alpine Ski Resort Village (195, -195)
+      house(195, -195, 22, 14, 4.2, 'nesw', lodgeM, { doorW: 4.2, stairs: 'n' });
+      house(162, -218, 14, 10, 3.6, 'es', lodgeM, { doorW: 3.4 });
+      house(228, -218, 14, 10, 3.6, 'ws', lodgeM, { doorW: 3.4 });
+      house(162, -168, 14, 10, 3.6, 'en', lodgeM, { doorW: 3.4 });
+      house(228, -168, 14, 10, 3.6, 'wn', lodgeM, { doorW: 3.4 });
+
+      // 3. Far SE Frozen Hangar & Rail Yard (195, 195)
+      house(185, 212, 22, 14, 4.8, 'nw', labM, { doorW: 4.6, parapet: false });
+      house(225, 180, 20, 13, 4.6, 'sw', labM, { doorW: 4.6, parapet: false });
+      container(172, 182, 12, 2.6, 2.6, orange, 0);
+      container(220, 225, 12, 2.6, 2.6, lab, 0);
+      container(220, 225, 12, 2.6, 2.6, orange, 2.6);
+
+      // 4. Far SW Polar Castle Keep & Observatory (-195, 195)
+      const stoneM = { wall: 0x7e8476, roof: slate, stair: timber };
+      wallRun('x', 172, -220, -170, 3.2, 0x7e8476, [{ c: -195, w: 6.0, type: 'door' }], 0.8);
+      wallRun('x', 220, -220, -170, 3.2, 0x7e8476, [{ c: -195, w: 6.0, type: 'door' }], 0.8);
+      wallRun('z', -220, 172, 220, 3.2, 0x7e8476, [{ c: 196, w: 6.0, type: 'door' }], 0.8);
+      wallRun('z', -170, 172, 220, 3.2, 0x7e8476, [{ c: 196, w: 6.0, type: 'door' }], 0.8);
+      house(-195, 196, 18, 14, 4.2, 'nesw', stoneM, { doorW: 4.0, stairs: 'w' });
+      addCylinder(-236, 0, 196, 2.5, 5.4, 0xd8e0e6, true);
+
+      // Cardinal Airfield & Mountain Checkpoints
+      house(0, -210, 16, 12, 3.8, 'sew', labM, { doorW: 3.8, stairs: 'n' });
+      house(0, 210, 16, 12, 3.8, 'new', labM, { doorW: 3.8, stairs: 's' });
+      house(-215, -18, 16, 12, 4.0, 'es', labM, { doorW: 4.0 });
+      house(215, 18, 16, 12, 4.0, 'wn', labM, { doorW: 4.0 });
 
       // Runway orange supply containers & radar tanks
       container(-24, -13, 11, 2.6, 2.6, orange, 0);
@@ -1710,28 +1974,29 @@ export const MAPS: Record<string, MapDef> = {
       addCylinder(-26, 0, 26, 2.3, 4.6, 0xd8e0e6, true);
       addCylinder(26, 0, -26, 2.3, 4.6, 0xd8e0e6, true);
 
-      // Snowbanks, pines & tactical barriers
+      // Snowbanks, pines & tactical barriers across the 8x tundra
       const rnd = seededRand(7722);
-      for (let i = 0; i < 34; i++) {
-        const px = -88 + rnd() * 176;
-        const pz = -88 + rnd() * 176;
-        if (Math.abs(pz) < 11) continue;
+      for (let i = 0; i < 140; i++) {
+        const px = -268 + rnd() * 536;
+        const pz = -268 + rnd() * 536;
+        if (Math.abs(pz) < 12 || Math.abs(px) < 10) continue;
+        if (Math.abs(Math.abs(px) - 165) < 9 || Math.abs(Math.abs(pz) - 165) < 9) continue;
         let bad = false;
         for (const c of COLLIDERS) {
-          if (px > c.minX - 3.5 && px < c.maxX + 3.5 && pz > c.minZ - 3.5 && pz < c.maxZ + 3.5) {
+          if (px > c.minX - 4 && px < c.maxX + 4 && pz > c.minZ - 4 && pz < c.maxZ + 4) {
             bad = true;
             break;
           }
         }
         if (bad) continue;
         if (i % 3 === 0) {
-          block(px, 0, pz, 5.5, 1.3, 3.0, snow);
-          block(px + 0.5, 0, pz, 3.0, 1.7, 1.8, ice);
+          block(px, 0, pz, 6.2, 1.4, 3.4, snow);
+          block(px + 0.5, 0, pz, 3.4, 1.9, 2.0, ice);
         } else {
-          const th = 9.0 + rnd() * 4;
-          addCylinder(px, 0, pz, 0.65, th, 0x4b3624, true);
-          block(px, th - 2.6, pz, 5.2, 2.3, 5.2, 0x2b543b, { solid: false });
-          block(px, th - 1.2, pz, 3.6, 1.2, 3.6, snow, { solid: false });
+          const th = 9.5 + rnd() * 5;
+          addCylinder(px, 0, pz, 0.7, th, 0x4b3624, true);
+          block(px, th - 2.6, pz, 5.6, 2.4, 5.6, 0x2b543b, { solid: false });
+          block(px, th - 1.2, pz, 3.8, 1.3, 3.8, snow, { solid: false });
         }
       }
 
@@ -1740,6 +2005,8 @@ export const MAPS: Record<string, MapDef> = {
         [14, 0, 5, true],
         [-38, 0, 5, true],
         [38, 0, 5, true],
+        [-125, 0, 6, true],
+        [125, 0, 6, true],
         [0, -18, 6, false],
         [0, 18, 6, false],
       ] as [number, number, number, boolean][]) {
@@ -1747,10 +2014,10 @@ export const MAPS: Record<string, MapDef> = {
       }
 
       // Distant glacial peaks
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 36; i++) {
         const a = rnd() * Math.PI * 2;
-        const r = 128 + rnd() * 100;
-        block(Math.cos(a) * r, -1, Math.sin(a) * r, 20 + rnd() * 30, 16 + rnd() * 38, 20 + rnd() * 30, i % 2 ? 0xb4cde0 : snow, {
+        const r = 325 + rnd() * 200;
+        block(Math.cos(a) * r, -1, Math.sin(a) * r, 34 + rnd() * 54, 24 + rnd() * 56, 34 + rnd() * 54, i % 2 ? 0xb4cde0 : snow, {
           solid: false,
           rotY: rnd() * 3,
         });

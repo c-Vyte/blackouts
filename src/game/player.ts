@@ -1,10 +1,30 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  type CharacterMotionInput,
+  createCharacterVisual,
+  disposeCharacterVisual,
+  getWorldWeaponGeo,
+  isCharacterLibraryReady,
+  resetCharacterAnim,
+  triggerCharacterHitAnim,
+  triggerCharacterShotAnim,
+  driveCharacterAnim,
+} from './characterLibrary';
 import { Audio2, CFG, clamp, lerp, makeShadedBox, rand, SCRATCH, SETTINGS, TEAM, UNLIT_VERTEX_MAT, V3 } from './core';
 import { damageEntity, moveEntity, pickSpawnPoint, traceShot } from './entities';
 import { INPUT, PAD, vibrateGamepad } from './input';
 import { tryInteractBrLoot } from './loot';
-import { addTeamScore, type CombatEntity, emitGunshotNoise, G, isEnemy, type WeaponSlot } from './state';
+import {
+  addTeamScore,
+  type BotCharacterAnimState,
+  type CombatEntity,
+  emitGunshotNoise,
+  G,
+  isEnemy,
+  shareTeamIntel,
+  type WeaponSlot,
+} from './state';
 import { ATTACH, attachAllowed, buildDef, buildGun, FX, MAX_ATTACH, weaponHasMuzzleBurst } from './weapons';
 import { type ClimbLedgeResult, depenetrateEntityXZ, findClimbLedge, hasHeadroomAt, hasLOS, traceWorld } from './world';
 
@@ -85,6 +105,11 @@ export interface PlayerState extends CombatEntity {
   inspectT: number;
   inspectDur: number;
   inspectBlend: number;
+  thirdPerson: boolean;
+  bodyMesh: THREE.Group | null;
+  charAnim: BotCharacterAnimState | null;
+  bodyWeaponMesh: THREE.Mesh | null;
+  deathT: number;
 }
 
 export const player: PlayerState = {
@@ -176,6 +201,11 @@ export const player: PlayerState = {
   inspectT: 0,
   inspectDur: 3.4,
   inspectBlend: 0,
+  thirdPerson: false,
+  bodyMesh: null,
+  charAnim: null,
+  bodyWeaponMesh: null,
+  deathT: 0,
 };
 
 let onRegisterKillCallback: (attacker: CombatEntity, victim: CombatEntity, weaponName: string) => void = () => {};
@@ -205,16 +235,16 @@ let climbArmGeoR: THREE.BufferGeometry | null = null;
 
 function buildClimbArmGeo(side: -1 | 1): THREE.BufferGeometry {
   const parts = [
-    // Tactical sleeve forearm
-    makeShadedBox(0, 0, -0.18, 0.088, 0.082, 0.36, 0x3b4450),
-    // Wrist strap / tactical cuff
-    makeShadedBox(0, 0.004, -0.35, 0.094, 0.088, 0.045, 0x20252d),
+    // Tactical cobalt-steel sleeve forearm (matches UAL1_Standard blue armor)
+    makeShadedBox(0, 0, -0.18, 0.088, 0.082, 0.36, 0x2e7fe0),
+    // Wrist strap / dark tactical cuff (matches UAL1_Standard joints)
+    makeShadedBox(0, 0.004, -0.35, 0.094, 0.088, 0.045, 0x1b2027),
     // Gloved palm
-    makeShadedBox(0, -0.005, -0.43, 0.088, 0.056, 0.115, 0x262c34),
+    makeShadedBox(0, -0.005, -0.43, 0.088, 0.056, 0.115, 0x252b34),
     // Curled gripping fingers over ledge
-    makeShadedBox(0, -0.026, -0.5, 0.082, 0.046, 0.062, 0x1b1f26),
+    makeShadedBox(0, -0.026, -0.5, 0.082, 0.046, 0.062, 0x1a1e25),
     // Thumb tuck
-    makeShadedBox(side * -0.045, -0.01, -0.44, 0.028, 0.036, 0.068, 0x2f3540),
+    makeShadedBox(side * -0.045, -0.01, -0.44, 0.028, 0.036, 0.068, 0x2c333d),
   ].map((g) => (g.index ? g.toNonIndexed() : g));
   const merged = mergeGeometries(parts, false);
   for (const g of parts) g.dispose();
@@ -244,6 +274,62 @@ function ensureClimbArms(): void {
   }
 }
 
+const PLAYER_ANIM_INPUT: CharacterMotionInput = {
+  alive: true,
+  velX: 0,
+  velZ: 0,
+  grounded: true,
+  climbing: false,
+  sprinting: false,
+  crouching: false,
+  sliding: false,
+  reloading: false,
+  reloadDur: 1.4,
+  aiming: false,
+  visible: true,
+  hideUpperForFirstPerson: true,
+};
+
+function ensurePlayerBody(): void {
+  if (!G.scene) return;
+  if (!player.bodyMesh) {
+    player.bodyMesh = new THREE.Group();
+  }
+  if (player.bodyMesh.parent !== G.scene) {
+    G.scene.add(player.bodyMesh);
+  }
+  if (!player.charAnim && isCharacterLibraryReady()) {
+    const slot = curSlot();
+    const wepId = slot ? slot.id : 'ar';
+    const rifleGroup = new THREE.Group();
+    const wepMesh = new THREE.Mesh(getWorldWeaponGeo(wepId), UNLIT_VERTEX_MAT);
+    rifleGroup.add(wepMesh);
+    const charAnim = createCharacterVisual(false, rifleGroup, !player.thirdPerson && player.alive);
+    if (charAnim) {
+      player.bodyMesh.add(charAnim.modelRoot);
+      player.charAnim = charAnim;
+      player.bodyWeaponMesh = wepMesh;
+    }
+  }
+}
+
+export function cleanupPlayerBody(): void {
+  if (player.charAnim) {
+    disposeCharacterVisual(player.charAnim);
+    player.charAnim = null;
+  }
+  player.bodyWeaponMesh = null;
+  if (player.bodyMesh && player.bodyMesh.parent) {
+    player.bodyMesh.parent.remove(player.bodyMesh);
+  }
+}
+
+export function toggleThirdPerson(): void {
+  if (!G.running || !player.alive) return;
+  player.thirdPerson = !player.thirdPerson;
+  G.hud.onCenterMessage(player.thirdPerson ? 'THIRD PERSON' : 'FIRST PERSON', 'Press V to switch view', 0.9);
+}
+
 export function attachViewModel(): void {
   if (!player.camera) return;
   if (player.gun) {
@@ -256,14 +342,30 @@ export function attachViewModel(): void {
   gun.position.set(0.26, -0.24, -0.44);
   gun.scale.setScalar(0.95);
   gun.rotation.set(0, -0.04, 0);
-  gun.visible = !player.deploying;
+  gun.visible = !player.deploying && !player.thirdPerson;
   player.camera.add(gun);
   player.gun = gun;
   player.scope = 0;
   ensureClimbArms();
+  ensurePlayerBody();
+  if (player.bodyWeaponMesh) {
+    player.bodyWeaponMesh.geometry = getWorldWeaponGeo(slot.id);
+  }
 }
 
 function playerMuzzleWorld(out: THREE.Vector3): THREE.Vector3 {
+  if (player.thirdPerson) {
+    const fwdX = -Math.sin(player.yaw);
+    const fwdZ = -Math.cos(player.yaw);
+    const rightX = Math.cos(player.yaw);
+    const rightZ = -Math.sin(player.yaw);
+    const h = player.crouching ? 0.98 : 1.36;
+    return out.set(
+      player.pos.x + fwdX * 0.56 + rightX * 0.14,
+      player.pos.y + h,
+      player.pos.z + fwdZ * 0.56 + rightZ * 0.14
+    );
+  }
   if (!player.gun || !player.camera) {
     return out.copy(player.camera ? player.camera.position : player.pos);
   }
@@ -473,6 +575,7 @@ export function shoot(burstFollow?: boolean): void {
   player.shots++;
   player.fireCd = 60 / d.rpm;
   player.lastShotAt = G.time;
+  triggerCharacterShotAnim(player.charAnim, player.reloading, G.time);
 
   if (d.burst) {
     player.burstLeft = burstFollow ? player.burstLeft - 1 : d.burst - 1;
@@ -505,12 +608,16 @@ export function shoot(burstFollow?: boolean): void {
   const spread = currentSpread();
   const camDir = SCRATCH.v6;
   player.camera.getWorldDirection(camDir);
-  const origin = SCRATCH.v7.copy(player.camera.position);
+  const inThirdPersonCam = player.thirdPerson && !(d.scope && player.scope > 0.05);
+  const camAdvance = inThirdPersonCam
+    ? Math.max(0.2, Math.hypot(player.camera.position.x - player.pos.x, player.camera.position.z - player.pos.z) - 0.15)
+    : 0;
+  const origin = SCRATCH.v7.copy(player.camera.position).addScaledVector(camDir, camAdvance);
   const right = SCRATCH.v8.crossVectors(camDir, SCRATCH.v9.set(0, 1, 0)).normalize();
   const up = SCRATCH.v9.crossVectors(right, camDir).normalize();
   const dir = SCRATCH.v4;
 
-  if (weaponHasMuzzleBurst(d.id) && player.gun?.visible) {
+  if (weaponHasMuzzleBurst(d.id) && (player.gun?.visible || player.thirdPerson)) {
     const burstScale =
       (d.pellets
         ? 1.3
@@ -544,6 +651,7 @@ export function shoot(burstFollow?: boolean): void {
       }
       if (hit.head) dmg *= d.headMul;
       damageEntity(hit.entity, dmg, hit.head, player, d.name);
+      if (hit.entity.alive) shareTeamIntel(player.team, hit.entity.pos);
       player.hits++;
       player.damageDealt += dmg;
     } else if (hit.type === 'world') {
@@ -677,6 +785,7 @@ export function damagePlayerDirectStorm(amount: number): void {
   if (player.hp <= 0) {
     player.hp = 0;
     player.alive = false;
+    player.deathT = 0;
     player.deaths++;
     player.streak = 0;
     player.respawnAt = G.time + CFG.respawnTime;
@@ -729,10 +838,15 @@ export function damagePlayer(
   if (attacker && attacker.pos) {
     G.hud.onDamageDirection(attacker.pos);
     player.lastAttacker = attacker;
+    if (attacker.alive) shareTeamIntel(player.team, attacker.pos);
+  }
+  if (player.hp > 0) {
+    triggerCharacterHitAnim(player.charAnim, !!isHead, G.time);
   }
   if (player.hp <= 0) {
     player.hp = 0;
     player.alive = false;
+    player.deathT = 0;
     player.deaths++;
     player.streak = 0;
     player.respawnAt = G.time + CFG.respawnTime;
@@ -875,8 +989,16 @@ export function respawnPlayer(insertion = false): void {
   player.inspecting = false;
   player.inspectT = 0;
   player.inspectBlend = 0;
+  player.deathT = 0;
+  ensurePlayerBody();
+  if (player.charAnim) {
+    resetCharacterAnim(player.charAnim, !player.thirdPerson);
+  }
+  if (player.bodyMesh) {
+    player.bodyMesh.visible = true;
+  }
   if (player.climbArms) player.climbArms.visible = false;
-  if (player.gun) player.gun.visible = !player.deploying;
+  if (player.gun) player.gun.visible = !player.deploying && !player.thirdPerson;
   G.hud.onHideDeath();
   Audio2.spawn();
 }
@@ -1000,8 +1122,11 @@ function startPlayerClimb(c: ClimbLedgeResult): void {
 
 export function updatePlayer(dt: number): void {
   const now = G.time;
+  ensurePlayerBody();
 
   if (!player.alive) {
+    player.deathT += dt;
+    updatePlayerBody(dt);
     if (!G.mode.br && now >= player.respawnAt && G.running) respawnPlayer(false);
     updateCamera();
     return;
@@ -1137,6 +1262,7 @@ export function updatePlayer(dt: number): void {
 
     updateCamera();
     updateViewModel();
+    updatePlayerBody(dt);
     return;
   }
 
@@ -1227,6 +1353,7 @@ export function updatePlayer(dt: number): void {
       INPUT.jump = false;
       updateCamera();
       updateViewModel();
+      updatePlayerBody(dt);
       return;
     }
     player.vel.y = CFG.jumpVel;
@@ -1244,6 +1371,7 @@ export function updatePlayer(dt: number): void {
     INPUT.jump = false;
     updateCamera();
     updateViewModel();
+    updatePlayerBody(dt);
     return;
   }
   INPUT.jump = false;
@@ -1387,14 +1515,65 @@ export function updatePlayer(dt: number): void {
 
   updateCamera();
   updateViewModel();
+  updatePlayerBody(dt);
+}
+
+function updatePlayerBody(dt: number): void {
+  const body = player.bodyMesh;
+  if (!body) return;
+
+  const slot = curSlot();
+  const def = slot ? slot.def : null;
+  const scopedIn = Boolean(def && def.scope && player.scope > 0.05);
+
+  if (!player.alive) {
+    body.visible = player.deathT < 2.25;
+    body.position.set(player.pos.x, player.pos.y, player.pos.z);
+    body.rotation.set(0, player.yaw + Math.PI, 0);
+  } else if (scopedIn) {
+    body.visible = false;
+  } else if (player.thirdPerson) {
+    body.visible = true;
+    body.position.set(player.pos.x, player.pos.y, player.pos.z);
+    body.rotation.set(0, player.yaw + Math.PI, 0);
+  } else {
+    // True first-person lower body & chest offset cleanly behind camera eye so looking down never clips
+    body.visible = true;
+    const fwdX = -Math.sin(player.yaw);
+    const fwdZ = -Math.cos(player.yaw);
+    const backOff = player.sprinting ? 0.22 : 0.18;
+    body.position.set(player.pos.x - fwdX * backOff, player.pos.y, player.pos.z - fwdZ * backOff);
+    body.rotation.set(0, player.yaw + Math.PI, 0);
+  }
+
+  if (player.charAnim) {
+    PLAYER_ANIM_INPUT.alive = player.alive;
+    PLAYER_ANIM_INPUT.velX = player.vel.x;
+    PLAYER_ANIM_INPUT.velZ = player.vel.z;
+    PLAYER_ANIM_INPUT.grounded = player.grounded;
+    PLAYER_ANIM_INPUT.climbing = player.climbing;
+    PLAYER_ANIM_INPUT.sprinting = player.sprinting;
+    PLAYER_ANIM_INPUT.crouching = player.crouching;
+    PLAYER_ANIM_INPUT.sliding = player.sliding;
+    PLAYER_ANIM_INPUT.reloading = player.reloading;
+    PLAYER_ANIM_INPUT.reloadDur = player.reloadDur || 1.4;
+    PLAYER_ANIM_INPUT.aiming = player.ads > 0.1 || INPUT.fire;
+    PLAYER_ANIM_INPUT.visible = body.visible;
+    PLAYER_ANIM_INPUT.hideUpperForFirstPerson = player.alive && !player.thirdPerson;
+
+    driveCharacterAnim(player.charAnim, PLAYER_ANIM_INPUT, dt, G.time);
+  }
 }
 
 function updateCamera(): void {
   const cam = player.camera;
   if (!cam) return;
 
+  const def = player.slots.length ? curSlot().def : null;
+  const scopedIn = Boolean(def && def.scope && player.scope > 0.05);
+
   // Direct FOV snap proportional to ADS progress + subtle climb exertion & rapid mouse-drag FOV widening
-  const baseFov = player.slots.length ? lerp(SETTINGS.fov, curSlot().def.adsFov, player.ads) : SETTINGS.fov;
+  const baseFov = def ? lerp(SETTINGS.fov, def.adsFov, player.ads) : SETTINGS.fov;
   const dragFovOff = player.lookWhip * (1 - player.ads * 0.85) * 3.2;
   const targetFov = baseFov + player.climbFovOff + dragFovOff;
   if (Math.abs(cam.fov - targetFov) > 0.05) {
@@ -1402,7 +1581,32 @@ function updateCamera(): void {
     cam.updateProjectionMatrix();
   }
 
-  const aliveWeight = player.alive && !player.climbing ? 1 - player.ads * 0.72 : 0;
+  if (!player.alive) {
+    const dp = clamp(player.deathT / 0.85, 0, 1);
+    const ease = 1 - (1 - dp) * (1 - dp);
+    const fwdX = -Math.sin(player.yaw);
+    const fwdZ = -Math.cos(player.yaw);
+    const pivot = SCRATCH.v1.set(player.pos.x, player.pos.y + 1.0, player.pos.z);
+    const desired = SCRATCH.v2.set(
+      player.pos.x - fwdX * lerp(0.45, 2.75, ease),
+      player.pos.y + lerp(1.35, 2.15, ease),
+      player.pos.z - fwdZ * lerp(0.45, 2.75, ease)
+    );
+    const dir = SCRATCH.v3.subVectors(desired, pivot);
+    const dist = dir.length();
+    if (dist > 0.05) {
+      dir.multiplyScalar(1 / dist);
+      const w = traceWorld(pivot, dir, dist);
+      if (w.hit) {
+        desired.copy(pivot).addScaledVector(dir, Math.max(0.25, w.dist - 0.16));
+      }
+    }
+    cam.position.copy(desired);
+    cam.lookAt(player.pos.x, player.pos.y + 0.55, player.pos.z);
+    return;
+  }
+
+  const aliveWeight = !player.climbing ? 1 - player.ads * 0.72 : 0;
   const breathePitch = Math.sin(player.breathePhase) * 0.0022 * aliveWeight;
   const breatheYaw = Math.cos(player.breathePhase * 0.5) * 0.0014 * aliveWeight;
   const stepBobY =
@@ -1411,6 +1615,41 @@ function updateCamera(): void {
       : 0;
 
   const eyeBase = player.crouching ? CFG.crouchEye : CFG.eyeHeight;
+
+  if (player.thirdPerson && !scopedIn) {
+    const yaw = player.yaw + player.recoilYaw + breatheYaw;
+    const pitch = clamp(player.pitch + player.recoilPitch + player.climbPitchOff + breathePitch, -1.38, 1.35);
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
+    const lookX = -Math.sin(yaw) * cosP;
+    const lookY = sinP;
+    const lookZ = -Math.cos(yaw) * cosP;
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+
+    const backDist = lerp(2.35, 1.35, player.ads);
+    const rightOff = lerp(0.42, 0.3, player.ads);
+    const pivotY = player.pos.y + (player.crouching ? 1.14 : 1.52) + stepBobY;
+    const pivot = SCRATCH.v1.set(player.pos.x, pivotY, player.pos.z);
+    const desired = SCRATCH.v2.set(
+      pivot.x + rightX * rightOff - lookX * backDist,
+      pivot.y - lookY * backDist + 0.14,
+      pivot.z + rightZ * rightOff - lookZ * backDist
+    );
+    const dir = SCRATCH.v3.subVectors(desired, pivot);
+    const dist = dir.length();
+    if (dist > 0.05) {
+      dir.multiplyScalar(1 / dist);
+      const w = traceWorld(pivot, dir, dist);
+      if (w.hit) {
+        desired.copy(pivot).addScaledVector(dir, Math.max(0.35, w.dist - 0.16));
+      }
+    }
+    cam.position.copy(desired);
+    cam.rotation.set(pitch, yaw, player.climbRollOff + player.lookRoll + player.strafeRoll, 'YXZ');
+    return;
+  }
+
   cam.position.set(player.pos.x, player.pos.y + eyeBase + stepBobY, player.pos.z);
   cam.rotation.set(
     clamp(player.pitch + player.recoilPitch + player.climbPitchOff + breathePitch, -1.48, 1.48),
@@ -1611,14 +1850,14 @@ function updateViewModel(): void {
 
   gun.position.set(px, py, pz);
   gun.rotation.set(rotX, rotY, rotZ);
-  gun.visible = !player.deploying && !player.climbing && !(def.scope && player.scope > 0.05);
+  gun.visible = !player.deploying && !player.climbing && !player.thirdPerson && !(def.scope && player.scope > 0.05);
 
   // First-person tactical climb arms reaching up, gripping ledge staggered, pulling down past chest
   const arms = player.climbArms;
   const armL = player.climbArmL;
   const armR = player.climbArmR;
   if (arms && armL && armR) {
-    arms.visible = !player.deploying && player.climbing && player.alive;
+    arms.visible = !player.deploying && !player.thirdPerson && player.climbing && player.alive;
     if (arms.visible) {
       const p = clamp(player.climbTime / Math.max(0.25, player.climbDur), 0, 1);
       // Staggered reach-up -> plant & pull down -> release

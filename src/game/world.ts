@@ -29,7 +29,7 @@ let worldGroup: THREE.Group | null = null;
 let staticGeos: THREE.BufferGeometry[] = [];
 const groundMats: THREE.MeshBasicMaterial[] = [];
 
-const MINIMAP_CACHE_SIZE = 512;
+const MINIMAP_CACHE_SIZE = 1024;
 let minimapCanvas: HTMLCanvasElement | null = null;
 let minimapPxPerMeter = 1;
 let minimapReady = false;
@@ -52,7 +52,7 @@ function bakeMinimapLayout(): void {
   ctx.clearRect(0, 0, MINIMAP_CACHE_SIZE, MINIMAP_CACHE_SIZE);
 
   // Subtle spatial grid lines so movement & orientation feel anchored
-  const gridStep = S > 160 ? 24 : 12;
+  const gridStep = S > 400 ? 48 : S > 160 ? 24 : 12;
   ctx.strokeStyle = 'rgba(226, 232, 240, 0.08)';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -298,7 +298,8 @@ export function buildWorld(scene: THREE.Scene, map: MapDef): void {
 
   const sMat = new THREE.MeshBasicMaterial({ color: map.skirt });
   groundMats.push(sMat);
-  const skirt = new THREE.Mesh(new THREE.PlaneGeometry(840, 840), sMat);
+  const skirtSize = Math.max(840, S * 3.2);
+  const skirt = new THREE.Mesh(new THREE.PlaneGeometry(skirtSize, skirtSize), sMat);
   skirt.rotation.x = -Math.PI / 2;
   skirt.position.y = -0.06;
   worldGroup.add(skirt);

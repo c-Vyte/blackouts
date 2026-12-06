@@ -16,7 +16,16 @@ import {
   UNLIT_VERTEX_MAT,
   V3,
 } from './core';
-import { addTeamScore, type BotEntity, type BotRig, type CombatEntity, emitGunshotNoise, G, isEnemy } from './state';
+import {
+  createBotCharacterVisual,
+  disposeBotCharacterVisual,
+  isCharacterLibraryReady,
+  resetBotCharacterAnim,
+  triggerBotHitAnim,
+  triggerBotShotAnim,
+  updateBotCharacterAnim,
+} from './characterLibrary';
+import { addTeamScore, type BotEntity, type BotRig, type CombatEntity, emitGunshotNoise, G, isEnemy, shareTeamIntel } from './state';
 import { FX, WEAPONS, weaponHasMuzzleBurst } from './weapons';
 import {
   type ClimbLedgeResult,
@@ -49,6 +58,8 @@ let astarCame = new Int32Array(0);
 let astarInOpen = new Uint8Array(0);
 let astarHeap = new Int32Array(0);
 let astarHeapPos = new Int32Array(0);
+let astarSeenStamp = new Uint32Array(0);
+let astarSeenCounter = 1;
 let astarHeapLen = 0;
 
 export function buildNav(): void {
@@ -118,6 +129,8 @@ export function buildNav(): void {
     astarInOpen = new Uint8Array(N);
     astarHeap = new Int32Array(N);
     astarHeapPos = new Int32Array(N);
+    astarSeenStamp = new Uint32Array(N);
+    astarSeenCounter = 1;
   }
 }
 
@@ -181,18 +194,32 @@ function heapPop(): number {
   return top;
 }
 
+function hasWalkCorridor(ax: number, az: number, bx: number, bz: number): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.25) return true;
+  const px = (-dz / dist) * 0.42;
+  const pz = (dx / dist) * 0.42;
+  const pA = SCRATCH.v6;
+  const pB = SCRATCH.v7;
+  // Center checks at shin/sill height (0.55m) and chest height (1.35m) prevent cutting through windows & low barriers
+  if (!hasLOS(pA.set(ax, 0.55, az), pB.set(bx, 0.55, bz))) return false;
+  if (!hasLOS(pA.set(ax, 1.35, az), pB.set(bx, 1.35, bz))) return false;
+  // Lateral capsule-width checks prevent clipping building & container corners
+  if (!hasLOS(pA.set(ax + px, 0.65, az + pz), pB.set(bx + px, 0.65, bz + pz))) return false;
+  if (!hasLOS(pA.set(ax - px, 0.65, az - pz), pB.set(bx - px, 0.65, bz - pz))) return false;
+  return true;
+}
+
 function smoothPath(path: THREE.Vector3[]): THREE.Vector3[] {
   if (path.length < 3) return path;
   const out = [path[0]];
   let i = 0;
-  const pA = SCRATCH.v6;
-  const pB = SCRATCH.v7;
   while (i < path.length - 1) {
     let j = path.length - 1;
-    pA.set(path[i].x, 1.1, path[i].z);
     for (; j > i + 1; j--) {
-      pB.set(path[j].x, 1.1, path[j].z);
-      if (hasLOS(pA, pB)) break;
+      if (hasWalkCorridor(path[i].x, path[i].z, path[j].x, path[j].z)) break;
     }
     out.push(path[j]);
     i = j;
@@ -200,40 +227,44 @@ function smoothPath(path: THREE.Vector3[]): THREE.Vector3[] {
   return out;
 }
 
-export function findPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
-  const start = navIndex(from.x, from.z);
-  let goal = navIndex(to.x, to.z);
-  if (start < 0 || NAV.size === 0) return [];
-  if (goal < 0 || NAV.blocked[goal]) {
-    let best = -1;
-    let bd = 1e9;
-    const g0 = navIndex(to.x, to.z);
-    if (g0 < 0) return [];
-    const gx0 = g0 % NAV.size;
-    const gz0 = Math.floor(g0 / NAV.size);
-    for (let dz = -4; dz <= 4; dz++) {
-      for (let dx = -4; dx <= 4; dx++) {
-        const gx = gx0 + dx;
-        const gz = gz0 + dz;
-        if (gx < 0 || gz < 0 || gx >= NAV.size || gz >= NAV.size) continue;
-        const i = gz * NAV.size + gx;
-        if (NAV.blocked[i]) continue;
-        const d = dx * dx + dz * dz;
-        if (d < bd) {
-          bd = d;
-          best = i;
-        }
+function nearestWalkableNav(x: number, z: number, radiusCells: number): number {
+  const idx = navIndex(x, z);
+  if (idx >= 0 && !NAV.blocked[idx]) return idx;
+  if (NAV.size === 0) return -1;
+  const gx0 = Math.floor((x - NAV.min) / NAV.cell);
+  const gz0 = Math.floor((z - NAV.min) / NAV.cell);
+  let best = -1;
+  let bd = 1e9;
+  for (let dz = -radiusCells; dz <= radiusCells; dz++) {
+    for (let dx = -radiusCells; dx <= radiusCells; dx++) {
+      const gx = gx0 + dx;
+      const gz = gz0 + dz;
+      if (gx < 0 || gz < 0 || gx >= NAV.size || gz >= NAV.size) continue;
+      const i = gz * NAV.size + gx;
+      if (NAV.blocked[i]) continue;
+      const d = dx * dx + dz * dz;
+      if (d < bd) {
+        bd = d;
+        best = i;
       }
     }
-    if (best < 0) return [];
-    goal = best;
   }
+  return best;
+}
+
+export function findPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
+  if (NAV.size === 0) return [];
+  const start = nearestWalkableNav(from.x, from.z, 2);
+  const goal = nearestWalkableNav(to.x, to.z, 4);
+  if (start < 0 || goal < 0) return [];
   if (start === goal) return [navCellCenter(goal)];
 
-  astarG.fill(Infinity);
-  astarF.fill(Infinity);
-  astarCame.fill(-1);
-  astarInOpen.fill(0);
+  astarSeenCounter++;
+  if (astarSeenCounter >= 0xfffffffe) {
+    astarSeenStamp.fill(0);
+    astarSeenCounter = 1;
+  }
+  const stamp = astarSeenCounter;
   astarHeapLen = 0;
 
   const gxT = goal % NAV.size;
@@ -244,24 +275,29 @@ export function findPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[
     return dx + dz + (Math.SQRT2 - 2) * Math.min(dx, dz);
   };
 
+  astarSeenStamp[start] = stamp;
   astarG[start] = 0;
   astarF[start] = h(start);
+  astarCame[start] = -1;
   astarInOpen[start] = 1;
   heapPush(start);
 
+  const maxIter = NAV.size > 150 ? 12000 : 6500;
+  let bestNode = start;
+  let bestH = astarF[start];
   let iter = 0;
-  while (astarHeapLen > 0 && iter++ < 4000) {
+
+  while (astarHeapLen > 0 && iter++ < maxIter) {
     const cur = heapPop();
     astarInOpen[cur] = 0;
+    const curH = h(cur);
+    if (curH < bestH) {
+      bestH = curH;
+      bestNode = cur;
+    }
     if (cur === goal) {
-      const path: THREE.Vector3[] = [];
-      let c = cur;
-      while (c !== -1) {
-        path.push(navCellCenter(c));
-        c = astarCame[c];
-      }
-      path.reverse();
-      return smoothPath(path);
+      bestNode = cur;
+      break;
     }
 
     const cx = cur % NAV.size;
@@ -275,6 +311,13 @@ export function findPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[
         const ni = nz * NAV.size + nx;
         if (NAV.blocked[ni]) continue;
         if (dx && dz && (NAV.blocked[cz * NAV.size + nx] || NAV.blocked[nz * NAV.size + cx])) continue;
+        if (astarSeenStamp[ni] !== stamp) {
+          astarSeenStamp[ni] = stamp;
+          astarG[ni] = Infinity;
+          astarF[ni] = Infinity;
+          astarCame[ni] = -1;
+          astarInOpen[ni] = 0;
+        }
         const step = dx && dz ? Math.SQRT2 : 1;
         const ng = astarG[cur] + step;
         if (ng < astarG[ni]) {
@@ -291,7 +334,16 @@ export function findPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[
       }
     }
   }
-  return [];
+
+  if (bestNode === start) return [];
+  const path: THREE.Vector3[] = [];
+  let c = bestNode;
+  while (c !== -1) {
+    path.push(navCellCenter(c));
+    c = astarCame[c];
+  }
+  path.reverse();
+  return smoothPath(path);
 }
 
 /* ------------------------------------------------------------
@@ -841,21 +893,64 @@ function buildBotMesh(team: number, roleName: string): { group: THREE.Group; rin
   const suit = 0x525b68;
   const gear = 0x303640;
 
-  if (!botArmGeo) {
-    botArmGeo = ensureSmoothNormalAttribute(mergePartGeos([makeShadedBox(0, -0.22, 0, 0.14, 0.48, 0.14, suit)]));
-  }
-  if (!botLegGeo) {
-    botLegGeo = ensureSmoothNormalAttribute(mergePartGeos([makeShadedBox(0, -0.42, 0, 0.17, 0.82, 0.18, gear)]));
-  }
   if (!botRingGeo) {
     botRingGeo = new THREE.RingGeometry(0.42, 0.52, 12);
   }
 
   const isHostile = !G.mode || G.mode.ffa || team !== TEAM.BLUE;
   const visualTeam = isHostile ? TEAM.RED : TEAM.BLUE;
+
+  const rifle = new THREE.Group();
+  const rifleMesh = new THREE.Mesh(getBotRifleGeo(roleName), UNLIT_VERTEX_MAT);
+  rifle.add(rifleMesh);
+
+  const col = TEAM_COLOR[visualTeam] || 0xff5a48;
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: col,
+    transparent: true,
+    opacity: 0.75,
+    side: THREE.DoubleSide,
+  });
+  const ring = new THREE.Mesh(botRingGeo, ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  g.add(ring);
+
+  const charAnim = createBotCharacterVisual(isHostile, rifle);
+  if (charAnim) {
+    g.add(charAnim.modelRoot);
+    const dummyGroup = new THREE.Group();
+    const dummyMesh = new THREE.Mesh();
+    return {
+      group: g,
+      ring,
+      rig: {
+        upper: dummyGroup,
+        armL: dummyMesh,
+        armR: dummyMesh,
+        legL: dummyMesh,
+        legR: dummyMesh,
+        rifle,
+        outlines: [],
+        charAnim,
+        isHostile,
+      },
+    };
+  }
+
+  // Fallback procedural rig if GLB is still preloading on immediate deploy
+  if (!botArmGeo) {
+    botArmGeo = ensureSmoothNormalAttribute(mergePartGeos([makeShadedBox(0, -0.22, 0, 0.14, 0.48, 0.14, suit)]));
+  }
+  if (!botLegGeo) {
+    botLegGeo = ensureSmoothNormalAttribute(mergePartGeos([makeShadedBox(0, -0.42, 0, 0.17, 0.82, 0.18, gear)]));
+  }
+
   const bodyMat = getBotBodyMaterial(isHostile);
   const outlineMat = getBotOutlineMaterial(isHostile);
   const upperGeo = getBotUpperGeo(visualTeam);
+
+  const proceduralGroup = new THREE.Group();
 
   const upper = new THREE.Group();
   upper.position.set(0, 0.86, 0);
@@ -876,9 +971,6 @@ function buildBotMesh(team: number, roleName: string): { group: THREE.Group; rin
   armR.add(armROutline);
   upper.add(armL, armR);
 
-  const rifle = new THREE.Group();
-  const rifleMesh = new THREE.Mesh(getBotRifleGeo(roleName), UNLIT_VERTEX_MAT);
-  rifle.add(rifleMesh);
   rifle.position.set(0.24, 0.42, 0.36);
   rifle.rotation.x = 0.05;
   upper.add(rifle);
@@ -893,22 +985,50 @@ function buildBotMesh(team: number, roleName: string): { group: THREE.Group; rin
   const legROutline = new THREE.Mesh(botLegGeo, outlineMat);
   legR.add(legROutline);
 
-  g.add(upper, legL, legR);
-
-  const col = TEAM_COLOR[visualTeam] || 0xff5a48;
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: col,
-    transparent: true,
-    opacity: 0.75,
-    side: THREE.DoubleSide,
-  });
-  const ring = new THREE.Mesh(botRingGeo, ringMat);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.03;
-  g.add(ring);
+  proceduralGroup.add(upper, legL, legR);
+  g.add(proceduralGroup);
 
   const outlines = [torsoOutline, armLOutline, armROutline, legLOutline, legROutline];
-  return { group: g, ring, rig: { upper, armL, armR, legL, legR, rifle, outlines } };
+  return {
+    group: g,
+    ring,
+    rig: {
+      upper,
+      armL,
+      armR,
+      legL,
+      legR,
+      rifle,
+      outlines,
+      proceduralGroup,
+      charAnim: null,
+      isHostile,
+    },
+  };
+}
+
+function ensureBotCharacterUpgraded(bot: BotEntity): void {
+  if (bot.rig.charAnim || !isCharacterLibraryReady()) return;
+  const isHostile = bot.rig.isHostile ?? (!G.mode || G.mode.ffa || bot.team !== TEAM.BLUE);
+  const charAnim = createBotCharacterVisual(isHostile, bot.rig.rifle);
+  if (!charAnim) return;
+
+  if (bot.rig.proceduralGroup && bot.rig.proceduralGroup.parent) {
+    bot.rig.proceduralGroup.parent.remove(bot.rig.proceduralGroup);
+  }
+  bot.rig.proceduralGroup = undefined;
+  bot.rig.outlines = [];
+  bot.rig.charAnim = charAnim;
+  bot.mesh.add(charAnim.modelRoot);
+  bot.mesh.rotation.set(0, bot.yaw, 0);
+  bot.mesh.position.copy(bot.pos);
+}
+
+export function cleanupBotVisuals(bot: BotEntity): void {
+  disposeBotCharacterVisual(bot);
+  if (bot.mesh && bot.mesh.parent) {
+    bot.mesh.parent.remove(bot.mesh);
+  }
 }
 
 export function pickSpawnPoint(team: number): THREE.Vector3 {
@@ -985,7 +1105,7 @@ export function createBot(team: number, skill?: number, roleName?: string): BotE
     pref: rand(role.pref[0], role.pref[1]),
     flanker: Math.random() < role.flank,
     flankSide: Math.random() < 0.5 ? -1 : 1,
-    objBot: Math.random() < 0.7,
+    objBot: true,
     objGoal: null,
     objUntil: 0,
     intelT: -1,
@@ -1028,6 +1148,9 @@ export function createBot(team: number, skill?: number, roleName?: string): BotE
     strafeUntil: 0,
     reactionEnd: 0,
     lastPos: spawn.clone(),
+    stuckAnchor: spawn.clone(),
+    stuckCheckAt: G.time + 0.45,
+    stuckFailCount: 0,
     stuck: 0,
     swarmOffset: rand(-3, 3),
     lastShotAt: -99,
@@ -1078,11 +1201,23 @@ export function respawnBot(bot: BotEntity): void {
   bot.lastShotAt = -99;
   bot.lastAttacker = null;
   bot.path = [];
+  bot.pathIdx = 0;
   bot.target = null;
   bot.lastSeen = null;
+  bot.objGoal = null;
+  bot.objUntil = 0;
+  bot.lastPos.copy(sp);
+  bot.stuckAnchor.copy(sp);
+  bot.stuckCheckAt = G.time + 0.45;
+  bot.stuckFailCount = 0;
+  bot.stuck = 0;
   bot.ring.visible = true;
   for (let i = 0; i < bot.rig.outlines.length; i++) bot.rig.outlines[i].visible = true;
-  resetBotPose(bot);
+  if (bot.rig.charAnim) {
+    resetBotCharacterAnim(bot.rig.charAnim);
+  } else {
+    resetBotPose(bot);
+  }
   bot.mesh.rotation.set(0, bot.yaw, 0);
   bot.mesh.position.copy(bot.pos);
   bot.mesh.visible = true;
@@ -1143,6 +1278,7 @@ export function damageBot(
   bot.aimErr.x += rand(-flinch, flinch);
   bot.aimErr.y += rand(-flinch * 0.7, flinch * 0.7);
   if (bot.hp > 0 && attacker && attacker.alive && isEnemy(bot, attacker)) {
+    triggerBotHitAnim(bot, isHead, G.time);
     bot.lastAttacker = attacker;
     if (!bot.noiseGoal) bot.noiseGoal = attacker.pos.clone();
     else bot.noiseGoal.copy(attacker.pos);
@@ -1207,36 +1343,53 @@ export function damageBot(
 const PATH_DIR_OUT = { x: 0, z: 0, dx: 0, dz: 0 };
 
 function botPathStep(bot: BotEntity, goal: THREE.Vector3): typeof PATH_DIR_OUT | null {
-  if (bot.repathAt < G.time || !bot.path.length || bot.pathGoal !== goal) {
+  const goalShifted =
+    !bot.pathGoal || Math.hypot(bot.pathGoal.x - goal.x, bot.pathGoal.z - goal.z) > 2.4;
+  if (bot.repathAt < G.time || !bot.path.length || goalShifted) {
     bot.path = findPath(bot.pos, goal);
-    bot.pathIdx = 0;
-    bot.pathGoal = goal;
-    bot.repathAt = G.time + rand(0.6, 1.3);
+    bot.pathIdx = bot.path.length > 1 ? 1 : 0;
+    if (!bot.pathGoal) bot.pathGoal = goal.clone();
+    else bot.pathGoal.copy(goal);
+    bot.repathAt = G.time + (NAV.size > 150 ? rand(1.1, 1.8) : rand(0.55, 1.0));
   }
-  const wp = bot.path[bot.pathIdx];
-  if (!wp) return null;
-  const dx = wp.x - bot.pos.x;
-  const dz = wp.z - bot.pos.z;
-  const d = Math.hypot(dx, dz);
-  if (d < 1.1) {
-    bot.pathIdx++;
-    return null;
+  while (bot.pathIdx < bot.path.length) {
+    const wp = bot.path[bot.pathIdx];
+    const dx = wp.x - bot.pos.x;
+    const dz = wp.z - bot.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1.25) {
+      bot.pathIdx++;
+      continue;
+    }
+    PATH_DIR_OUT.x = dx / d;
+    PATH_DIR_OUT.z = dz / d;
+    PATH_DIR_OUT.dx = dx;
+    PATH_DIR_OUT.dz = dz;
+    return PATH_DIR_OUT;
   }
-  PATH_DIR_OUT.x = dx / d;
-  PATH_DIR_OUT.z = dz / d;
-  PATH_DIR_OUT.dx = dx;
-  PATH_DIR_OUT.dz = dz;
-  return PATH_DIR_OUT;
+  // Fallback direct steering if already past final path node and slightly offset from exact goal
+  const gdx = goal.x - bot.pos.x;
+  const gdz = goal.z - bot.pos.z;
+  const gd = Math.hypot(gdx, gdz);
+  if (gd > 1.35) {
+    PATH_DIR_OUT.x = gdx / gd;
+    PATH_DIR_OUT.z = gdz / gd;
+    PATH_DIR_OUT.dx = gdx;
+    PATH_DIR_OUT.dz = gdz;
+    return PATH_DIR_OUT;
+  }
+  return null;
 }
 
 function findCover(bot: BotEntity, threat: THREE.Vector3): THREE.Vector3 | null {
   const eye = SCRATCH.v2.set(threat.x, threat.y + 1.5, threat.z);
   const testPt = SCRATCH.v3;
+  const threatDist = Math.hypot(threat.x - bot.pos.x, threat.z - bot.pos.z);
   let best: THREE.Vector3 | null = null;
-  let bestD = 1e9;
-  for (let k = 0; k < 18; k++) {
+  let bestScore = 1e9;
+  for (let k = 0; k < 20; k++) {
     const a = Math.random() * 6.283;
-    const r = rand(3, 13);
+    const r = rand(3, 12.5);
     const x = bot.pos.x + Math.cos(a) * r;
     const z = bot.pos.z + Math.sin(a) * r;
     const ni = navIndex(x, z);
@@ -1245,11 +1398,15 @@ function findCover(bot: BotEntity, threat: THREE.Vector3): THREE.Vector3 | null 
     const gz = Math.floor(ni / NAV.size);
     const cx = NAV.min + (gx + 0.5) * NAV.cell;
     const cz = NAV.min + (gz + 0.5) * NAV.cell;
-    testPt.set(cx, 1.0, cz);
+    testPt.set(cx, 1.05, cz);
     if (hasLOS(eye, testPt)) continue;
-    const d = Math.hypot(cx - bot.pos.x, cz - bot.pos.z);
-    if (d < bestD) {
-      bestD = d;
+    const dBot = Math.hypot(cx - bot.pos.x, cz - bot.pos.z);
+    const dThreat = Math.hypot(cx - threat.x, cz - threat.z);
+    // Penalize cover spots that pull the bot closer to the enemy
+    const rushPenalty = dThreat < threatDist - 1.0 ? (threatDist - dThreat) * 3.0 : 0;
+    const score = dBot + rushPenalty;
+    if (score < bestScore) {
+      bestScore = score;
       best = new V3(cx, 0, cz);
     }
   }
@@ -1280,25 +1437,52 @@ function botThrowNade(bot: BotEntity, target: CombatEntity): void {
 }
 
 function botIdleGoal(bot: BotEntity): THREE.Vector3 | null {
-  if (bot.lastSeen && G.time - bot.lastSeenAt < 7) return bot.lastSeen;
+  if (bot.lastSeen && G.time - bot.lastSeenAt < 6.5) return bot.lastSeen;
 
-  if (G.mode.id === 'dom' && G.flags.length && bot.objBot) {
-    if (!bot.objGoal || bot.objUntil < G.time) {
+  if (G.mode.id === 'dom' && G.flags.length) {
+    // Check if current objective flag is already secured by our team while another flag needs attention
+    let needRefresh = !bot.objGoal || bot.objUntil < G.time;
+    if (!needRefresh && bot.objGoal) {
+      let curFlag = null;
+      let anyNeedCap = false;
+      for (let i = 0; i < G.flags.length; i++) {
+        const f = G.flags[i];
+        if (f.owner !== bot.team || (f.capTeam >= 0 && f.capTeam !== bot.team)) anyNeedCap = true;
+        if (Math.hypot(f.x - bot.objGoal.x, f.z - bot.objGoal.z) < 5.5) curFlag = f;
+      }
+      if (anyNeedCap && curFlag && curFlag.owner === bot.team && curFlag.capTeam < 0) {
+        needRefresh = true;
+      }
+    }
+    if (needRefresh) {
       let bestF = null;
-      let bestD = 1e9;
-      for (const f of G.flags) {
-        if (f.owner === bot.team && f.capTeam < 0) continue;
-        const d = Math.hypot(f.x - bot.pos.x, f.z - bot.pos.z) + bot.swarmOffset * 3;
-        if (d < bestD) {
-          bestD = d;
+      let bestScore = 1e9;
+      for (let i = 0; i < G.flags.length; i++) {
+        const f = G.flags[i];
+        const enemyCappingOurFlag = f.owner === bot.team && f.capTeam >= 0 && f.capTeam !== bot.team;
+        if (f.owner === bot.team && !enemyCappingOurFlag) continue;
+        const d = Math.hypot(f.x - bot.pos.x, f.z - bot.pos.z);
+        // Priority: defend contested friendly flag, finish nearby cap, spread squads across A/B/C
+        const defendBonus = enemyCappingOurFlag ? -26 : 0;
+        const nearBonus = d < 24 ? -12 : 0;
+        const spreadBias = ((i + bot.id) % G.flags.length) * 7.5;
+        const score = d + defendBonus + nearBonus + spreadBias;
+        if (score < bestScore) {
+          bestScore = score;
           bestF = f;
         }
       }
-      if (!bestF) bestF = pick(G.flags);
-      bot.objGoal = new V3(bestF.x + rand(-3, 3), 0, bestF.z + rand(-3, 3));
-      const ni = navIndex(bot.objGoal.x, bot.objGoal.z);
-      if (ni < 0 || NAV.blocked[ni]) bot.objGoal.set(bestF.x, 0, bestF.z);
-      bot.objUntil = G.time + rand(5, 9);
+      if (!bestF) {
+        // Team holds all flags cleanly: defend mid or assigned flag perimeter
+        bestF = G.flags[bot.id % G.flags.length];
+      }
+      const ox = rand(-2.4, 2.4);
+      const oz = rand(-2.4, 2.4);
+      const navPt = freeNavPoint(bestF.x + ox, bestF.z + oz);
+      if (!bot.objGoal) bot.objGoal = new V3();
+      if (navPt) bot.objGoal.copy(navPt);
+      else bot.objGoal.set(bestF.x, 0, bestF.z);
+      bot.objUntil = G.time + rand(2.6, 4.4);
     }
     return bot.objGoal;
   }
@@ -1308,9 +1492,9 @@ function botIdleGoal(bot: BotEntity): THREE.Vector3 | null {
   let bestGsD = 1e9;
   for (let i = 0; i < G.gunshots.length; i++) {
     const gs = G.gunshots[i];
-    if (G.time - gs.t > 4.2 || !gs.shooter || !gs.shooter.alive || !isEnemy(bot, gs.shooter)) continue;
+    if (G.time - gs.t > 4.5 || !gs.shooter || !gs.shooter.alive || !isEnemy(bot, gs.shooter)) continue;
     const d = Math.hypot(gs.x - bot.pos.x, gs.z - bot.pos.z);
-    if (d < gs.r + G.diff.hearBonus && d < bestGsD) {
+    if (d < gs.r + 12 + G.diff.hearBonus && d < bestGsD) {
       bestGsD = d;
       bestGs = gs;
     }
@@ -1327,34 +1511,64 @@ function botIdleGoal(bot: BotEntity): THREE.Vector3 | null {
   }
   if (bot.noiseGoal && bot.noiseUntil > G.time) return bot.noiseGoal;
 
+  // Squad intel sharing in team modes (reliable, no 2% gate)
   if (!G.mode.ffa) {
     const intel = G.intel[bot.team];
     const intelDist = intel ? Math.hypot(intel.pos.x - bot.pos.x, intel.pos.z - bot.pos.z) : 999;
     if (
       intel &&
-      G.time - intel.t < 6 &&
-      intelDist > 12 &&
-      intelDist < 42 &&
-      bot.intelT !== intel.t
+      G.time - intel.t < 7.0 &&
+      intelDist > 8 &&
+      intelDist < 62 &&
+      (bot.intelT !== intel.t || bot.intelUntil < G.time)
     ) {
-      if (Math.random() < 0.02 + bot.skill * 0.03) {
-        bot.intelT = intel.t;
-        let gp = intel.pos.clone();
-        if (bot.flanker) {
-          const vx = intel.pos.x - bot.pos.x;
-          const vz = intel.pos.z - bot.pos.z;
-          const l = Math.hypot(vx, vz) || 1;
-          const wide = freeNavPoint(
-            intel.pos.x - (vz / l) * 15 * bot.flankSide,
-            intel.pos.z + (vx / l) * 15 * bot.flankSide
-          );
-          if (wide) gp = wide;
-        }
-        bot.intelGoal = gp;
-        bot.intelUntil = G.time + 5.5;
+      bot.intelT = intel.t;
+      let gp = intel.pos.clone();
+      if (bot.flanker) {
+        const vx = intel.pos.x - bot.pos.x;
+        const vz = intel.pos.z - bot.pos.z;
+        const l = Math.hypot(vx, vz) || 1;
+        const wide = freeNavPoint(
+          intel.pos.x - (vz / l) * 12 * bot.flankSide,
+          intel.pos.z + (vx / l) * 12 * bot.flankSide
+        );
+        if (wide) gp = wide;
       }
+      bot.intelGoal = gp;
+      bot.intelUntil = G.time + 3.2;
     }
     if (bot.intelGoal && bot.intelUntil > G.time) return bot.intelGoal;
+
+    // Back up nearby teammates or the player who are actively fighting or taking fire
+    if (!G.mode.br) {
+      let allyFocus: CombatEntity | null = null;
+      let allyBestD = 54;
+      for (let i = 0; i < G.targets.length; i++) {
+        const e = G.targets[i];
+        if (e === bot || !e.alive || isEnemy(bot, e)) continue;
+        const fighting =
+          (e.isBot && !!(e as BotEntity).target) ||
+          (e.lastShotAt ?? -99) > G.time - 2.4 ||
+          (e.isBot && G.time - (e as BotEntity).hurtAt < 2.6);
+        if (!fighting) continue;
+        const d = Math.hypot(e.pos.x - bot.pos.x, e.pos.z - bot.pos.z);
+        if (d > 8 && d < allyBestD) {
+          allyBestD = d;
+          allyFocus = e;
+        }
+      }
+      if (allyFocus) {
+        if (!bot.patrolPoint || bot.patrolUntil < G.time || Math.hypot(bot.patrolPoint.x - allyFocus.pos.x, bot.patrolPoint.z - allyFocus.pos.z) > 18) {
+          const ang = ((bot.id % 6) / 6) * Math.PI * 2;
+          const r = rand(5, 10);
+          bot.patrolPoint =
+            freeNavPoint(allyFocus.pos.x + Math.cos(ang) * r, allyFocus.pos.z + Math.sin(ang) * r) ||
+            allyFocus.pos.clone();
+          bot.patrolUntil = G.time + rand(2.2, 3.6);
+        }
+        return bot.patrolPoint;
+      }
+    }
   }
 
   if (G.mode.survival && G.player && G.player.alive) {
@@ -1389,9 +1603,16 @@ function botIdleGoal(bot: BotEntity): THREE.Vector3 | null {
     const half = WORLD_SIZE / 2 - 5;
     bot.patrolPoint = null;
     for (let i = 0; i < 20; i++) {
-      let px = rand(-half * 0.85, half * 0.85);
-      let pz = rand(-half * 0.85, half * 0.85);
-      if (G.mode.br && G.zone.active) {
+      // Bias team-mode patrols toward active central lanes & squad pushes rather than empty perimeter corners
+      const laneSpan = !G.mode.ffa && !G.mode.br ? half * 0.62 : half * 0.85;
+      let px = rand(-laneSpan, laneSpan);
+      let pz = rand(-laneSpan, laneSpan);
+      if (!G.mode.ffa && !G.mode.br && G.player && G.player.alive && bot.team === G.player.team && bot.id % 2 === 0 && i < 6) {
+        const pFwdX = -Math.sin(G.player.yaw);
+        const pFwdZ = -Math.cos(G.player.yaw);
+        px = clamp(G.player.pos.x + pFwdX * rand(8, 18) + rand(-10, 10), -half, half);
+        pz = clamp(G.player.pos.z + pFwdZ * rand(8, 18) + rand(-10, 10), -half, half);
+      } else if (G.mode.br && G.zone.active) {
         const safeR = Math.max(6, G.zone.curR * 0.82);
         const a = Math.random() * Math.PI * 2;
         const r = Math.sqrt(Math.random()) * safeR;
@@ -1404,7 +1625,7 @@ function botIdleGoal(bot: BotEntity): THREE.Vector3 | null {
         break;
       }
     }
-    bot.patrolUntil = G.time + rand(5, 10);
+    bot.patrolUntil = G.time + rand(4, 7.5);
   }
   return bot.patrolPoint;
 }
@@ -1444,16 +1665,26 @@ function startBotClimb(bot: BotEntity, c: ClimbLedgeResult): void {
 
 export function updateBot(bot: BotEntity, dt: number): void {
   const wd = bot.wdef;
+  ensureBotCharacterUpgraded(bot);
 
   if (!bot.alive) {
     bot.deathT += dt;
-    const k = Math.min(1, bot.deathT / 0.34);
-    const ease = 1 - (1 - k) * (1 - k);
-    bot.mesh.rotation.x = bot.deathDir * (Math.PI / 2) * ease;
-    bot.mesh.rotation.z = bot.deathDir * 0.14 * ease;
-    bot.mesh.position.y = bot.pos.y + 0.14 * ease;
-    if (bot.deathT > 1.08) {
-      bot.mesh.visible = false;
+    if (bot.rig.charAnim) {
+      bot.mesh.rotation.set(0, bot.yaw, 0);
+      bot.mesh.position.copy(bot.pos);
+      updateBotCharacterAnim(bot, dt, G.time);
+      if (bot.deathT > 2.05) {
+        bot.mesh.visible = false;
+      }
+    } else {
+      const k = Math.min(1, bot.deathT / 0.34);
+      const ease = 1 - (1 - k) * (1 - k);
+      bot.mesh.rotation.x = bot.deathDir * (Math.PI / 2) * ease;
+      bot.mesh.rotation.z = bot.deathDir * 0.14 * ease;
+      bot.mesh.position.y = bot.pos.y + 0.14 * ease;
+      if (bot.deathT > 1.08) {
+        bot.mesh.visible = false;
+      }
     }
     if (!G.mode.br && G.time >= bot.respawnAt) respawnBot(bot);
     return;
@@ -1487,45 +1718,45 @@ export function updateBot(bot: BotEntity, dt: number): void {
     bot.sliding = false;
     bot.vel.set(0, 0, 0);
 
-    // Articulated climbing animation: rifle slung across torso, hand-over-hand reach/pull, dynamic knee-hoist
-    const { upper, armL, armR, legL, legR, rifle } = bot.rig;
-    const climbBlend = clamp(dt * 18, 0, 1);
-    const cycle = p * Math.PI * 2.15;
-    const reachL = 0.5 + 0.5 * Math.sin(cycle);
-    const reachR = 0.5 + 0.5 * Math.sin(cycle + Math.PI);
-    const hoist = Math.sin(p * Math.PI);
-
-    // Lean torso into obstacle during heave, then crest forward cleanly on top
-    upper.position.y = lerp(upper.position.y, 0.82 + hoist * 0.04, climbBlend);
-    upper.rotation.x = lerp(upper.rotation.x, p < 0.58 ? 0.34 : 0.16 * (1 - p), climbBlend);
-    upper.rotation.z = lerp(upper.rotation.z, Math.sin(cycle) * 0.09 * hoist, climbBlend);
-
-    // Alternating overhead arm reach (-2.75 rad) -> forceful downward pull (-0.85 rad)
-    armL.rotation.set(
-      lerp(-0.9, -2.72, reachL) * (1 - p * 0.25),
-      0.22 - reachL * 0.14,
-      -0.16
-    );
-    armR.rotation.set(
-      lerp(-0.9, -2.72, reachR) * (1 - p * 0.25),
-      -0.22 + reachR * 0.14,
-      0.16
-    );
-
-    // Knee-drive legs scrambling against wall & stepping onto ledge
-    legL.position.y = lerp(legL.position.y, 0.84 + reachL * 0.16, climbBlend);
-    legR.position.y = lerp(legR.position.y, 0.84 + reachR * 0.16, climbBlend);
-    legL.rotation.x = lerp(-0.18, -1.32, reachL);
-    legR.rotation.x = lerp(-0.18, -1.32, reachR);
-
-    // Sling rifle tightly against chest/back during hands-free mantle
-    rifle.position.set(lerp(rifle.position.x, -0.05, climbBlend), lerp(rifle.position.y, 0.26, climbBlend), lerp(rifle.position.z, 0.2, climbBlend));
-    rifle.rotation.set(lerp(rifle.rotation.x, -0.62, climbBlend), lerp(rifle.rotation.y, -1.15, climbBlend), lerp(rifle.rotation.z, 0.42, climbBlend));
-
     const cdx = bot.climbEnd.x - bot.climbStart.x;
     const cdz = bot.climbEnd.z - bot.climbStart.z;
     if (cdx * cdx + cdz * cdz > 1e-4) {
       bot.yaw = Math.atan2(cdx, cdz);
+    }
+
+    if (bot.rig.charAnim) {
+      updateBotCharacterAnim(bot, dt, G.time);
+    } else {
+      // Articulated climbing animation fallback: rifle slung across torso, hand-over-hand reach/pull
+      const { upper, armL, armR, legL, legR, rifle } = bot.rig;
+      const climbBlend = clamp(dt * 18, 0, 1);
+      const cycle = p * Math.PI * 2.15;
+      const reachL = 0.5 + 0.5 * Math.sin(cycle);
+      const reachR = 0.5 + 0.5 * Math.sin(cycle + Math.PI);
+      const hoist = Math.sin(p * Math.PI);
+
+      upper.position.y = lerp(upper.position.y, 0.82 + hoist * 0.04, climbBlend);
+      upper.rotation.x = lerp(upper.rotation.x, p < 0.58 ? 0.34 : 0.16 * (1 - p), climbBlend);
+      upper.rotation.z = lerp(upper.rotation.z, Math.sin(cycle) * 0.09 * hoist, climbBlend);
+
+      armL.rotation.set(
+        lerp(-0.9, -2.72, reachL) * (1 - p * 0.25),
+        0.22 - reachL * 0.14,
+        -0.16
+      );
+      armR.rotation.set(
+        lerp(-0.9, -2.72, reachR) * (1 - p * 0.25),
+        -0.22 + reachR * 0.14,
+        0.16
+      );
+
+      legL.position.y = lerp(legL.position.y, 0.84 + reachL * 0.16, climbBlend);
+      legR.position.y = lerp(legR.position.y, 0.84 + reachR * 0.16, climbBlend);
+      legL.rotation.x = lerp(-0.18, -1.32, reachL);
+      legR.rotation.x = lerp(-0.18, -1.32, reachR);
+
+      rifle.position.set(lerp(rifle.position.x, -0.05, climbBlend), lerp(rifle.position.y, 0.26, climbBlend), lerp(rifle.position.z, 0.2, climbBlend));
+      rifle.rotation.set(lerp(rifle.rotation.x, -0.62, climbBlend), lerp(rifle.rotation.y, -1.15, climbBlend), lerp(rifle.rotation.z, 0.42, climbBlend));
     }
 
     if (p >= 1) {
@@ -1562,33 +1793,43 @@ export function updateBot(bot: BotEntity, dt: number): void {
     bot.hp = Math.min(bot.maxHp, bot.hp + 14 * dt);
   }
 
-  // Perception (zero-GC, symmetric across bots & player)
-  const eye = SCRATCH.v1.set(bot.pos.x, bot.pos.y + 1.5, bot.pos.z);
+  // Perception (zero-GC, symmetric across bots & player, multi-height LOS for cover peeking)
+  const eyeY = bot.crouching ? 1.05 : 1.5;
+  const eye = SCRATCH.v1.set(bot.pos.x, bot.pos.y + eyeY, bot.pos.z);
   const targetPosTmp = SCRATCH.v2;
   const fwdX = Math.sin(bot.yaw);
   const fwdZ = Math.cos(bot.yaw);
-  const recentlyHurt = G.time - bot.hurtAt < 1.6;
-  const hearDist = 26 + G.diff.hearBonus;
+  const recentlyHurt = G.time - bot.hurtAt < 1.8;
+  const hearDist = 28 + G.diff.hearBonus;
   const prevTarget = bot.target;
+
+  const canSeeEntity = (ent: CombatEntity): boolean => {
+    const chestY = ent.pos.y + (ent.crouching ? 0.88 : 1.25);
+    if (hasLOS(eye, targetPosTmp.set(ent.pos.x, chestY, ent.pos.z))) return true;
+    const headY = ent.pos.y + (ent.crouching ? 1.08 : 1.58);
+    return hasLOS(eye, targetPosTmp.set(ent.pos.x, headY, ent.pos.z));
+  };
 
   let target: CombatEntity | null = null;
   let targetDist = 1e9;
   let bestScore = 1e9;
+  const maxSpotDist = G.mode.br ? 115 : 80;
   for (let i = 0; i < G.targets.length; i++) {
     const e = G.targets[i];
     if (e === bot || !e.alive || !isEnemy(bot, e)) continue;
     const ddx = e.pos.x - bot.pos.x;
     const ddz = e.pos.z - bot.pos.z;
     const d = Math.hypot(ddx, ddz);
-    if (d > 75) continue;
+    if (d > maxSpotDist) continue;
     const invD = d > 1e-4 ? 1 / d : 1;
     const dot = ddx * invD * fwdX + ddz * invD * fwdZ;
-    const firingRecently = (e.lastShotAt ?? -99) > G.time - 1.5 && d < hearDist;
-    const hurtByThis = bot.lastAttacker === e && G.time - bot.hurtAt < 2.4;
-    if (dot < G.diff.fovDot && d > 8 && !(recentlyHurt && d < 24) && !firingRecently && !hurtByThis) continue;
-    targetPosTmp.set(e.pos.x, e.pos.y + 1.2, e.pos.z);
-    if (!hasLOS(eye, targetPosTmp)) continue;
-    const score = e === prevTarget ? d * 0.72 : d;
+    const firingRecently = (e.lastShotAt ?? -99) > G.time - 1.8 && d < hearDist;
+    const hurtByThis = bot.lastAttacker === e && G.time - bot.hurtAt < 2.8;
+    if (dot < G.diff.fovDot && d > 9 && !(recentlyHurt && d < 28) && !firingRecently && !hurtByThis) continue;
+    if (!canSeeEntity(e)) continue;
+    // Prefer finishing weak enemies & maintaining lock on current threat unless a much closer enemy jumps in
+    const lowHpBonus = e.hp < 40 ? 0.78 : 1.0;
+    const score = d * lowHpBonus * (e === prevTarget ? 0.72 : 1.0);
     if (score < bestScore) {
       bestScore = score;
       targetDist = d;
@@ -1601,45 +1842,45 @@ export function updateBot(bot: BotEntity, dt: number): void {
     if (!bot.lastSeen) bot.lastSeen = target.pos.clone();
     else bot.lastSeen.copy(target.pos);
     bot.lastSeenAt = G.time;
-    if (!G.mode.ffa) {
-      const slot = G.intel[bot.team];
-      if (!slot) G.intel[bot.team] = { pos: target.pos.clone(), t: G.time };
-      else {
-        slot.pos.copy(target.pos);
-        slot.t = G.time;
-      }
-    }
+    shareTeamIntel(bot.team, target.pos);
     if (target !== prevTarget) {
       bot.reactionEnd = G.time + lerp(0.36, 0.1, bot.skill) * G.diff.react;
     }
-  } else if (bot.target && bot.lastSeenAt < G.time - 0.5) {
+  } else if (bot.target && (!bot.target.alive || bot.lastSeenAt < G.time - 1.6)) {
     bot.target = null;
   }
 
   // Movement intent (zero-GC)
   const desired = SCRATCH.v3.set(0, 0, 0);
-  let speed = 4.5 + bot.skill * 1.6;
+  let speed = 4.6 + bot.skill * 1.65;
   let wantSprint = false;
   let covering = false;
 
   if (bot.target && bot.target.alive) {
     const t = bot.target;
+    const canSee = canSeeEntity(t);
     const dx = t.pos.x - bot.pos.x;
     const dz = t.pos.z - bot.pos.z;
     const d = Math.hypot(dx, dz) || 1;
     const nx = dx / d;
     const nz = dz / d;
-    const preferred = bot.pref + (1 - bot.skill) * 5;
+    const preferred = bot.pref + (1 - bot.skill) * 4;
+
+    // Clear finished cover once reloaded & healthy enough
+    if (bot.coverPos && !bot.reloading && bot.hp >= 62 && G.time > bot.coverUntil - 1.2) {
+      bot.coverPos = null;
+      bot.coverUntil = 0;
+    }
 
     const needCover = bot.hp < 40 + G.diff.level * 5 || (bot.reloading && d < 24);
     covering = !!(bot.coverPos && G.time < bot.coverUntil);
     if (!covering && needCover && G.time > bot.coverCd) {
-      bot.coverCd = G.time + 9 / Math.max(0.35, G.diff.tacticalReact);
-      if (Math.random() < clamp(G.diff.tacticalReact, 0.2, 1)) {
+      bot.coverCd = G.time + 8.5 / Math.max(0.35, G.diff.tacticalReact);
+      if (Math.random() < clamp(G.diff.tacticalReact, 0.25, 1)) {
         const c = findCover(bot, t.pos);
         if (c) {
           bot.coverPos = c;
-          bot.coverUntil = G.time + rand(2.5, 4.5);
+          bot.coverUntil = G.time + rand(2.2, 3.8);
           bot.path = [];
           covering = true;
         }
@@ -1651,31 +1892,65 @@ export function updateBot(bot: BotEntity, dt: number): void {
       if (st) desired.set(st.x, 0, st.z);
       wantSprint = true;
       speed = 6.9 + bot.skill * 0.9;
+    } else if (!canSee && bot.lastSeen) {
+      // Target briefly ducked behind cover: path aggressively toward lastSeen while keeping pre-aimed
+      const st = botPathStep(bot, bot.lastSeen);
+      if (st) desired.set(st.x, 0, st.z);
+      if (!bot.reloading) {
+        wantSprint = true;
+        speed = 6.6 + bot.skill * 0.9;
+      }
     } else {
+      // Check if capping an unowned Domination flag — fight from inside cap ring rather than chasing off it
+      let holdCapFlag = false;
+      if (G.mode.id === 'dom' && G.flags.length) {
+        for (let fi = 0; fi < G.flags.length; fi++) {
+          const f = G.flags[fi];
+          if (f.owner !== bot.team && Math.hypot(bot.pos.x - f.x, bot.pos.z - f.z) < 5.2) {
+            holdCapFlag = true;
+            break;
+          }
+        }
+      }
+
       let forward = 0;
-      if (d > preferred + 3) {
-        forward = 1;
-        if (d > preferred + 8 && !bot.reloading) wantSprint = true;
-      } else if (d < preferred - 4) {
-        forward = -0.85;
+      if (!holdCapFlag) {
+        if (d > preferred + 3) {
+          forward = 1;
+          if (d > preferred + 8 && !bot.reloading) wantSprint = true;
+        } else if (d < preferred - 4) {
+          forward = -0.75;
+        }
       }
       if (bot.strafeUntil < G.time) {
         bot.strafeDir = Math.random() < 0.5 ? -1 : 1;
-        bot.strafeUntil = G.time + rand(0.6, 1.8) / Math.max(0.75, Math.sqrt(G.diff.tacticalReact));
+        bot.strafeUntil = G.time + rand(0.6, 1.6) / Math.max(0.75, Math.sqrt(G.diff.tacticalReact));
       }
       let strafe = bot.strafeDir * (0.65 + 0.25 * clamp(G.diff.tacticalReact, 0.2, 1.2));
-      if (bot.flanker && d > preferred + 3) {
-        strafe = bot.flankSide * 1.0;
-        forward = 0.6;
+      if (!holdCapFlag && bot.flanker && d > preferred + 3) {
+        strafe = bot.flankSide * 0.95;
+        forward = 0.65;
         if (!bot.reloading) wantSprint = true;
       }
       if (wantSprint) speed = 6.8 + bot.skill * 0.85;
       desired.set(nx * forward - nz * strafe, 0, nz * forward + nx * strafe);
-      if (desired.lengthSq() > 1e-6) desired.normalize();
+      if (desired.lengthSq() > 1e-6) {
+        desired.normalize();
+        // Wall-whisker check: don't blindly backpedal or strafe straight into a wall during combat
+        const probe = traceWorld(eye, desired, 1.45);
+        if (probe.hit) {
+          bot.strafeDir *= -1;
+          strafe = -strafe;
+          if (forward < 0) forward = 0.15;
+          desired.set(nx * forward - nz * strafe, 0, nz * forward + nx * strafe);
+          if (desired.lengthSq() > 1e-6) desired.normalize();
+        }
+      }
     }
 
-    const aimY = t.pos.y + (t.crouching ? 1.0 : 1.35);
-    const wantYaw = Math.atan2(t.pos.x - bot.pos.x, t.pos.z - bot.pos.z);
+    const aimTargetPos = canSee || !bot.lastSeen ? t.pos : bot.lastSeen;
+    const aimY = aimTargetPos.y + (canSee && t.crouching ? 1.0 : 1.35);
+    const wantYaw = Math.atan2(aimTargetPos.x - bot.pos.x, aimTargetPos.z - bot.pos.z);
     const dyaw = ((wantYaw - bot.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
     const maxTurn = G.diff.turnSpeed * dt;
     bot.yaw += clamp(dyaw, -maxTurn, maxTurn);
@@ -1693,19 +1968,21 @@ export function updateBot(bot: BotEntity, dt: number): void {
     }
 
     const distFactor = clamp(d / 45, 0, 1);
+    // Keep bots crisper when dueling other bots so AI firefights produce decisive kills
+    const vsBotPrecision = t.isBot ? 0.65 : 1.0;
     const inaccuracy =
-      ((1 - bot.skill) * 0.055 + distFactor * 0.036) *
+      ((1 - bot.skill) * 0.052 + distFactor * 0.034) *
       G.diff.inaccMul *
+      vsBotPrecision *
       (wd.id === 'sniper' || wd.id === 'dmr' ? 0.45 : 1);
     const aimDir = SCRATCH.v4
-      .set(t.pos.x - bot.pos.x, aimY - (bot.pos.y + 1.5), t.pos.z - bot.pos.z)
+      .set(t.pos.x - bot.pos.x, aimY - (bot.pos.y + eyeY), t.pos.z - bot.pos.z)
       .normalize();
-    aimDir.x += rand(-1, 1) * inaccuracy + bot.aimErr.x;
-    aimDir.y += rand(-1, 1) * inaccuracy * 0.8 + bot.aimErr.y;
+    aimDir.x += rand(-1, 1) * inaccuracy + bot.aimErr.x * vsBotPrecision;
+    aimDir.y += rand(-1, 1) * inaccuracy * 0.8 + bot.aimErr.y * vsBotPrecision;
     aimDir.z += rand(-1, 1) * inaccuracy;
     aimDir.normalize();
 
-    const canSee = hasLOS(eye, targetPosTmp.set(t.pos.x, t.pos.y + 1.2, t.pos.z));
     const facing = Math.abs(dyaw) < 0.24;
 
     bot.fireCd -= dt;
@@ -1721,7 +1998,7 @@ export function updateBot(bot: BotEntity, dt: number): void {
     } else if (canSee && facing && bot.reactionEnd < G.time && bot.burstPause < G.time && d < wd.range * 1.15) {
       wantSprint = false;
       const semi = !wd.auto && !wd.burst;
-      if (bot.burst <= 0) bot.burst = semi ? 1 : wd.burst ? 1 : randi(3, 6);
+      if (bot.burst <= 0) bot.burst = semi ? 1 : wd.burst ? 1 : t.isBot ? randi(4, 7) : randi(3, 6);
       if (bot.fireCd <= 0) {
         botFire(bot, eye, aimDir);
         bot.mag--;
@@ -1738,8 +2015,10 @@ export function updateBot(bot: BotEntity, dt: number): void {
           bot.fireCd = Math.max(0.085, (60 / wd.rpm) * (1 + (1 - bot.skill) * 0.42) * G.diff.fireCadenceMul);
         }
         if (bot.burst <= 0) {
+          const botDuelScale = t.isBot ? 0.55 : 1.0;
           bot.burstPause =
-            G.time + rand(0.28, 0.72) * (1.45 - bot.skill * 0.6) * G.diff.burstPauseMul * (semi ? 0.35 : 1);
+            G.time +
+            rand(0.24, 0.62) * (1.4 - bot.skill * 0.6) * G.diff.burstPauseMul * botDuelScale * (semi ? 0.35 : 1);
         }
       }
     }
@@ -1747,9 +2026,9 @@ export function updateBot(bot: BotEntity, dt: number): void {
     if (
       bot.nades > 0 &&
       G.time > bot.nadeCd &&
-      d > 11 &&
-      d < 30 &&
-      canSee &&
+      d > 10 &&
+      d < 28 &&
+      (canSee || G.time - bot.lastSeenAt < 1.5) &&
       Math.random() < dt * 0.55 * G.diff.tacticalReact
     ) {
       botThrowNade(bot, t);
@@ -1760,13 +2039,17 @@ export function updateBot(bot: BotEntity, dt: number): void {
       const st = botPathStep(bot, goal);
       if (st) {
         desired.set(st.x, 0, st.z);
-        const wantYaw = Math.atan2(st.dx, st.dz);
+        // If chasing recent contact close-by, pre-aim toward lastSeen while moving
+        const lookAtLastSeen = bot.lastSeen && G.time - bot.lastSeenAt < 4.5 && Math.hypot(bot.lastSeen.x - bot.pos.x, bot.lastSeen.z - bot.pos.z) < 18;
+        const wantYaw = lookAtLastSeen
+          ? Math.atan2(bot.lastSeen!.x - bot.pos.x, bot.lastSeen!.z - bot.pos.z)
+          : Math.atan2(st.dx, st.dz);
         const dyaw = ((wantYaw - bot.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-        const idleTurn = G.diff.turnSpeed * 0.75 * dt;
+        const idleTurn = G.diff.turnSpeed * 0.82 * dt;
         bot.yaw += clamp(dyaw, -idleTurn, idleTurn);
         if (!bot.reloading) {
-          wantSprint = true;
-          speed = 6.9 + bot.skill * 0.85;
+          wantSprint = !lookAtLastSeen;
+          speed = lookAtLastSeen ? 5.6 + bot.skill * 0.7 : 7.0 + bot.skill * 0.85;
         }
       }
     }
@@ -1846,80 +2129,112 @@ export function updateBot(bot: BotEntity, dt: number): void {
   if (wantClimbCheck && findClimbLedge(bot.pos.x, bot.pos.y, bot.pos.z, desired.x, desired.z, CFG.playerRadius, BOT_CLIMB_OUT)) {
     startBotClimb(bot, BOT_CLIMB_OUT);
     bot.lastPos.copy(bot.pos);
+    bot.stuckAnchor.copy(bot.pos);
+    bot.stuckCheckAt = G.time + 0.5;
+    bot.stuckFailCount = 0;
     return;
   }
 
-  if (desired.lengthSq() > 0.1 && moved < 0.02 && !bot.sliding) {
-    bot.stuck = (bot.stuck || 0) + dt;
-    if (bot.stuck > 0.5) {
-      bot.stuck = 0;
-      bot.path = [];
-      bot.repathAt = 0;
-      bot.strafeDir *= -1;
-      bot.vel.y = 4.5;
-      if (Math.random() < 0.4) {
-        bot.patrolPoint = null;
-        bot.objGoal = null;
+  // Time-averaged stuck recovery (frame-rate independent, detects corner scraping & deadlocks)
+  if (desired.lengthSq() > 0.1 && !bot.sliding) {
+    if (G.time >= bot.stuckCheckAt) {
+      const disp = Math.hypot(bot.pos.x - bot.stuckAnchor.x, bot.pos.z - bot.stuckAnchor.z);
+      bot.stuckAnchor.copy(bot.pos);
+      bot.stuckCheckAt = G.time + 0.42;
+      if (disp < 0.55) {
+        bot.stuckFailCount++;
+        bot.path = [];
+        bot.repathAt = 0;
+        bot.strafeDir *= -1;
+        // Try angled ledge climb or perpendicular slide-out impulse
+        const perpX = -desired.z * bot.strafeDir;
+        const perpZ = desired.x * bot.strafeDir;
+        if (findClimbLedge(bot.pos.x, bot.pos.y, bot.pos.z, perpX * 0.45 + desired.x * 0.85, perpZ * 0.45 + desired.z * 0.85, CFG.playerRadius, BOT_CLIMB_OUT)) {
+          startBotClimb(bot, BOT_CLIMB_OUT);
+          bot.lastPos.copy(bot.pos);
+          return;
+        }
+        bot.vel.x += perpX * 4.5;
+        bot.vel.z += perpZ * 4.5;
+        bot.vel.y = Math.max(bot.vel.y, 4.2);
+        if (bot.stuckFailCount >= 2) {
+          bot.stuckFailCount = 0;
+          bot.patrolPoint = null;
+          bot.objGoal = null;
+          bot.coverPos = null;
+          bot.noiseGoal = null;
+          bot.intelGoal = null;
+        }
+      } else {
+        bot.stuckFailCount = 0;
       }
     }
-  } else bot.stuck = 0;
+  } else {
+    bot.stuckAnchor.copy(bot.pos);
+    bot.stuckCheckAt = G.time + 0.42;
+    bot.stuckFailCount = 0;
+  }
   bot.lastPos.copy(bot.pos);
 
-  // Articulated animations: running, sprinting, sliding, reloading
-  const hsp = Math.hypot(bot.vel.x, bot.vel.z);
-  const { upper, armL, armR, legL, legR, rifle } = bot.rig;
-  const blend = clamp(dt * 14, 0, 1);
-
-  if (bot.sliding) {
-    upper.position.y = lerp(upper.position.y, 0.44, blend);
-    upper.rotation.x = lerp(upper.rotation.x, -0.42, blend);
-    upper.rotation.z = lerp(upper.rotation.z, 0.08 * bot.strafeDir, blend);
-    legL.position.y = lerp(legL.position.y, 0.42, blend);
-    legR.position.y = lerp(legR.position.y, 0.42, blend);
-    legL.rotation.x = lerp(legL.rotation.x, -1.28, blend);
-    legR.rotation.x = lerp(legR.rotation.x, -0.92, blend);
+  if (bot.rig.charAnim) {
+    updateBotCharacterAnim(bot, dt, G.time);
   } else {
-    legL.position.y = lerp(legL.position.y, 0.85, blend);
-    legR.position.y = lerp(legR.position.y, 0.85, blend);
-    if (bot.grounded && hsp > 0.35) {
-      bot.walkPhase += dt * hsp * 2.15;
-      const stride = clamp(hsp / 6.2, 0, 1.15) * (bot.sprinting ? 0.94 : 0.68);
-      const swing = Math.sin(bot.walkPhase) * stride;
-      const bounce = Math.abs(Math.sin(bot.walkPhase)) * (bot.sprinting ? 0.075 : 0.04);
-      legL.rotation.x = swing;
-      legR.rotation.x = -swing;
-      upper.position.y = lerp(upper.position.y, 0.86 + bounce, blend);
-      upper.rotation.x = lerp(upper.rotation.x, bot.sprinting ? 0.26 : 0.06, blend);
-      upper.rotation.z = lerp(upper.rotation.z, Math.cos(bot.walkPhase) * (bot.sprinting ? 0.045 : 0.018), blend);
+    // Articulated fallback animations: running, sprinting, sliding, reloading
+    const hsp = Math.hypot(bot.vel.x, bot.vel.z);
+    const { upper, armL, armR, legL, legR, rifle } = bot.rig;
+    const blend = clamp(dt * 14, 0, 1);
+
+    if (bot.sliding) {
+      upper.position.y = lerp(upper.position.y, 0.44, blend);
+      upper.rotation.x = lerp(upper.rotation.x, -0.42, blend);
+      upper.rotation.z = lerp(upper.rotation.z, 0.08 * bot.strafeDir, blend);
+      legL.position.y = lerp(legL.position.y, 0.42, blend);
+      legR.position.y = lerp(legR.position.y, 0.42, blend);
+      legL.rotation.x = lerp(legL.rotation.x, -1.28, blend);
+      legR.rotation.x = lerp(legR.rotation.x, -0.92, blend);
     } else {
-      legL.rotation.x = lerp(legL.rotation.x, 0, blend);
-      legR.rotation.x = lerp(legR.rotation.x, 0, blend);
-      upper.position.y = lerp(upper.position.y, 0.86, blend);
-      upper.rotation.x = lerp(upper.rotation.x, 0, blend);
-      upper.rotation.z = lerp(upper.rotation.z, 0, blend);
+      legL.position.y = lerp(legL.position.y, 0.85, blend);
+      legR.position.y = lerp(legR.position.y, 0.85, blend);
+      if (bot.grounded && hsp > 0.35) {
+        bot.walkPhase += dt * hsp * 2.15;
+        const stride = clamp(hsp / 6.2, 0, 1.15) * (bot.sprinting ? 0.94 : 0.68);
+        const swing = Math.sin(bot.walkPhase) * stride;
+        const bounce = Math.abs(Math.sin(bot.walkPhase)) * (bot.sprinting ? 0.075 : 0.04);
+        legL.rotation.x = swing;
+        legR.rotation.x = -swing;
+        upper.position.y = lerp(upper.position.y, 0.86 + bounce, blend);
+        upper.rotation.x = lerp(upper.rotation.x, bot.sprinting ? 0.26 : 0.06, blend);
+        upper.rotation.z = lerp(upper.rotation.z, Math.cos(bot.walkPhase) * (bot.sprinting ? 0.045 : 0.018), blend);
+      } else {
+        legL.rotation.x = lerp(legL.rotation.x, 0, blend);
+        legR.rotation.x = lerp(legR.rotation.x, 0, blend);
+        upper.position.y = lerp(upper.position.y, 0.86, blend);
+        upper.rotation.x = lerp(upper.rotation.x, 0, blend);
+        upper.rotation.z = lerp(upper.rotation.z, 0, blend);
+      }
     }
-  }
 
-  if (bot.reloading) {
-    const dur = Math.max(0.4, bot.reloadDur || 1.5);
-    const p = clamp(1 - (bot.reloadEnd - G.time) / dur, 0, 1);
-    const swapWave = Math.sin(p * Math.PI * 2);
-    rifle.position.set(lerp(rifle.position.x, 0.16, blend), lerp(rifle.position.y, 0.3, blend), lerp(rifle.position.z, 0.33, blend));
-    rifle.rotation.set(lerp(rifle.rotation.x, 0.44, blend), lerp(rifle.rotation.y, 0.56, blend), lerp(rifle.rotation.z, 0.32, blend));
-    armL.rotation.set(-0.72 - swapWave * 0.45, 0.42, 0.3);
-    armR.rotation.set(-0.82, -0.15, 0);
-  } else if (bot.sprinting) {
-    const armSwing = Math.sin(bot.walkPhase) * 0.16;
-    rifle.position.set(lerp(rifle.position.x, 0.1, blend), lerp(rifle.position.y, 0.34, blend), lerp(rifle.position.z, 0.32, blend));
-    rifle.rotation.set(lerp(rifle.rotation.x, 0.18, blend), lerp(rifle.rotation.y, -0.72, blend), lerp(rifle.rotation.z, -0.35, blend));
-    armL.rotation.set(-0.98 + armSwing, 0.48, 0);
-    armR.rotation.set(-0.85 - armSwing, -0.28, 0);
-  } else {
-    const idleWave = hsp > 0.35 ? Math.sin(bot.walkPhase) * 0.08 : 0;
-    rifle.position.set(lerp(rifle.position.x, 0.24, blend), lerp(rifle.position.y, 0.42, blend), lerp(rifle.position.z, 0.36, blend));
-    rifle.rotation.set(lerp(rifle.rotation.x, 0.05, blend), lerp(rifle.rotation.y, 0, blend), lerp(rifle.rotation.z, 0, blend));
-    armL.rotation.set(-1.02 + idleWave, 0.36, 0);
-    armR.rotation.set(-0.98 - idleWave, -0.05, 0);
+    if (bot.reloading) {
+      const dur = Math.max(0.4, bot.reloadDur || 1.5);
+      const p = clamp(1 - (bot.reloadEnd - G.time) / dur, 0, 1);
+      const swapWave = Math.sin(p * Math.PI * 2);
+      rifle.position.set(lerp(rifle.position.x, 0.16, blend), lerp(rifle.position.y, 0.3, blend), lerp(rifle.position.z, 0.33, blend));
+      rifle.rotation.set(lerp(rifle.rotation.x, 0.44, blend), lerp(rifle.rotation.y, 0.56, blend), lerp(rifle.rotation.z, 0.32, blend));
+      armL.rotation.set(-0.72 - swapWave * 0.45, 0.42, 0.3);
+      armR.rotation.set(-0.82, -0.15, 0);
+    } else if (bot.sprinting) {
+      const armSwing = Math.sin(bot.walkPhase) * 0.16;
+      rifle.position.set(lerp(rifle.position.x, 0.1, blend), lerp(rifle.position.y, 0.34, blend), lerp(rifle.position.z, 0.32, blend));
+      rifle.rotation.set(lerp(rifle.rotation.x, 0.18, blend), lerp(rifle.rotation.y, -0.72, blend), lerp(rifle.rotation.z, -0.35, blend));
+      armL.rotation.set(-0.98 + armSwing, 0.48, 0);
+      armR.rotation.set(-0.85 - armSwing, -0.28, 0);
+    } else {
+      const idleWave = hsp > 0.35 ? Math.sin(bot.walkPhase) * 0.08 : 0;
+      rifle.position.set(lerp(rifle.position.x, 0.24, blend), lerp(rifle.position.y, 0.42, blend), lerp(rifle.position.z, 0.36, blend));
+      rifle.rotation.set(lerp(rifle.rotation.x, 0.05, blend), lerp(rifle.rotation.y, 0, blend), lerp(rifle.rotation.z, 0, blend));
+      armL.rotation.set(-1.02 + idleWave, 0.36, 0);
+      armR.rotation.set(-0.98 - idleWave, -0.05, 0);
+    }
   }
 
   bot.mesh.position.copy(bot.pos);
@@ -1928,6 +2243,7 @@ export function updateBot(bot: BotEntity, dt: number): void {
 
 function botFire(bot: BotEntity, eye: THREE.Vector3, dir: THREE.Vector3): void {
   const wd = bot.wdef;
+  triggerBotShotAnim(bot, G.time);
   if (!wd.suppressed) {
     bot.lastShotAt = G.time;
     emitGunshotNoise(bot, bot.pos.x, bot.pos.z, 26);
@@ -1936,7 +2252,7 @@ function botFire(bot: BotEntity, eye: THREE.Vector3, dir: THREE.Vector3): void {
   if (dp < 55) Audio2.shoot(wd.sfx);
   const muzzle = SCRATCH.v5.set(
     bot.pos.x + Math.sin(bot.yaw) * 0.5,
-    bot.pos.y + 1.35,
+    bot.pos.y + (bot.crouching ? 0.95 : 1.35),
     bot.pos.z + Math.cos(bot.yaw) * 0.5
   );
   if (weaponHasMuzzleBurst(wd.id) && dp < 45) {
@@ -1966,7 +2282,7 @@ function botFire(bot: BotEntity, eye: THREE.Vector3, dir: THREE.Vector3): void {
       const vsPlayer = !!hit.entity.isPlayer;
       let body = vsPlayer
         ? wd.dmg * 0.25 * G.diff.dmg
-        : wd.dmg * 0.44 * (0.85 + 0.15 * G.diff.dmg);
+        : wd.dmg * 0.72 * (0.88 + 0.12 * G.diff.dmg);
       if (hit.dist > wd.falloff[0]) {
         body *= lerp(1, 0.55, clamp((hit.dist - wd.falloff[0]) / (wd.falloff[1] - wd.falloff[0]), 0, 1));
       }

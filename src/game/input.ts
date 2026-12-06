@@ -1,5 +1,5 @@
 import { Audio2, SETTINGS } from './core';
-import { melee, player, switchWeapon, throwGrenade } from './player';
+import { melee, player, switchWeapon, throwGrenade, toggleThirdPerson } from './player';
 import { G } from './state';
 
 export const INPUT = {
@@ -327,6 +327,9 @@ export function setupInput(canvas: HTMLCanvasElement): () => void {
         break;
       case 'KeyQ':
         switchWeapon(player.slotIdx === 0 ? 1 : 0);
+        break;
+      case 'KeyV':
+        if (G.running && !G.paused) toggleThirdPerson();
         break;
       case 'KeyP':
       case 'Escape':

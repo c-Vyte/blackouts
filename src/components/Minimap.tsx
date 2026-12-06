@@ -24,7 +24,7 @@ export function Minimap({ canvasRef, uavRef, modeId }: MinimapProps) {
         />
       </div>
       <div className="flex items-center gap-2 px-1 text-[10px] font-bold tracking-[2px] text-slate-300/85">
-        <span className="tabular-nums">{modeId === 'br' ? '84M SCAN' : '42M SCAN'}</span>
+        <span className="tabular-nums">{modeId === 'br' ? '160M SCAN' : '42M SCAN'}</span>
         <div
           ref={uavRef}
           className="tabular-nums hidden text-slate-100"

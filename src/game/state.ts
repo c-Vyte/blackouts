@@ -171,11 +171,11 @@ export const MODES: Record<string, ModeDef> = {
     name: 'BATTLE ROYALE',
     ffa: true,
     scoreLimit: 1,
-    time: 900,
+    time: 1200,
     survival: false,
     br: true,
-    bots: 19,
-    desc: 'Last standing wins. Drop in, loot weapons, attachments, ammo & armor, and outlast the storm.',
+    bots: 39,
+    desc: 'Last standing wins on 8x-scale battlegrounds. Drop in, loot gear, and outlast the storm.',
   },
 };
 
@@ -241,6 +241,24 @@ export interface CombatEntity {
   climbing?: boolean;
 }
 
+export interface BotCharacterAnimState {
+  modelRoot: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  actions: Record<string, THREE.AnimationAction>;
+  baseKey: string;
+  upperKey: string;
+  upperActive: boolean;
+  shotFlashUntil: number;
+  hitFlashUntil: number;
+  hitHead: boolean;
+  headBone: THREE.Object3D | null;
+  neckBone: THREE.Object3D | null;
+  clavL: THREE.Object3D | null;
+  clavR: THREE.Object3D | null;
+  rifleSocket: THREE.Group | null;
+  firstPersonMasked: boolean;
+}
+
 export interface BotRig {
   upper: THREE.Group;
   armL: THREE.Mesh;
@@ -249,6 +267,9 @@ export interface BotRig {
   legR: THREE.Mesh;
   rifle: THREE.Group;
   outlines: THREE.Mesh[];
+  proceduralGroup?: THREE.Group;
+  charAnim?: BotCharacterAnimState | null;
+  isHostile?: boolean;
 }
 
 export interface BotEntity extends CombatEntity {
@@ -319,6 +340,9 @@ export interface BotEntity extends CombatEntity {
   strafeUntil: number;
   reactionEnd: number;
   lastPos: THREE.Vector3;
+  stuckAnchor: THREE.Vector3;
+  stuckCheckAt: number;
+  stuckFailCount: number;
   stuck: number;
   swarmOffset: number;
   lastShotAt: number;
@@ -430,19 +454,19 @@ function makeDefaultZone(): BrZoneState {
     phase: 1,
     shrinking: false,
     timer: 0,
-    phaseDur: 30,
+    phaseDur: 32,
     curX: 0,
     curZ: 0,
-    curR: 120,
+    curR: 305,
     startX: 0,
     startZ: 0,
-    startR: 120,
+    startR: 305,
     nextX: 0,
     nextZ: 0,
-    nextR: 75,
-    dmg: 3,
-    totalCombatants: 20,
-    aliveCount: 20,
+    nextR: 195,
+    dmg: 4,
+    totalCombatants: 40,
+    aliveCount: 40,
   };
 }
 
@@ -514,4 +538,14 @@ export function isEnemy(a: CombatEntity | null, b: CombatEntity | null): boolean
 
 export function addTeamScore(team: number, n: number): void {
   G.scores[team] = (G.scores[team] || 0) + n;
+}
+
+export function shareTeamIntel(team: number, pos: THREE.Vector3): void {
+  if (G.mode.ffa || (team !== 0 && team !== 1)) return;
+  const slot = G.intel[team];
+  if (!slot) G.intel[team] = { pos: pos.clone(), t: G.time };
+  else {
+    slot.pos.copy(pos);
+    slot.t = G.time;
+  }
 }
