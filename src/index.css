@@ -1,0 +1,252 @@
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #07090d;
+  color: #f1f5f9;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp dark silver scrollbar for loadout panel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0d12;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(203, 213, 225, 0.25);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(226, 232, 240, 0.45);
+}
+
+/* ============================================================================
+   SILVER GLASS THEME SYSTEM
+   ============================================================================ */
+
+.silver-text-metallic {
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 48%, #94a3b8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(226, 232, 240, 0.18));
+}
+
+.silver-glass-panel {
+  position: relative;
+  background: linear-gradient(
+    155deg,
+    rgba(22, 28, 38, 0.78) 0%,
+    rgba(11, 15, 22, 0.84) 55%,
+    rgba(7, 10, 15, 0.9) 100%
+  );
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  border: 1px solid rgba(226, 232, 240, 0.2);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(148, 163, 184, 0.1);
+}
+
+.silver-glass-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(148, 163, 184, 0.03) 100%
+  );
+  border: 1px solid rgba(226, 232, 240, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.silver-glass-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(248, 250, 252, 0.12) 48%,
+    transparent 76%
+  );
+  transform: translateX(-115%);
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.silver-glass-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(241, 245, 249, 0.36);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(148, 163, 184, 0.055) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 8px 20px rgba(0, 0, 0, 0.38);
+}
+
+.silver-glass-card:hover::after {
+  transform: translateX(115%);
+}
+
+.silver-glass-card-active {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    145deg,
+    rgba(241, 245, 249, 0.2) 0%,
+    rgba(148, 163, 184, 0.09) 55%,
+    rgba(226, 232, 240, 0.13) 100%
+  );
+  border: 1px solid rgba(248, 250, 252, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(148, 163, 184, 0.22),
+    0 0 22px rgba(226, 232, 240, 0.16),
+    0 8px 20px rgba(0, 0, 0, 0.42);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms ease;
+}
+
+.silver-glass-tile {
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(15, 20, 28, 0.55) 100%
+  );
+  border: 1px solid rgba(226, 232, 240, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.silver-glass-btn-primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #ffffff 0%, #dbe2ea 48%, #9aa6b4 100%);
+  color: #090d14;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 28px rgba(203, 213, 225, 0.22),
+    0 4px 12px rgba(0, 0, 0, 0.45);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease, box-shadow 150ms ease;
+}
+
+.silver-glass-btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  transition: transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.silver-glass-btn-primary:hover {
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 12px 32px rgba(226, 232, 240, 0.3),
+    0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.silver-glass-btn-primary:hover::after {
+  transform: translateX(120%);
+}
+
+.silver-glass-btn-secondary {
+  background: linear-gradient(
+    145deg,
+    rgba(226, 232, 240, 0.12) 0%,
+    rgba(148, 163, 184, 0.05) 100%
+  );
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.26);
+  color: #f1f5f9;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background 150ms ease, border-color 150ms ease;
+}
+
+.silver-glass-btn-secondary:hover {
+  background: linear-gradient(
+    145deg,
+    rgba(241, 245, 249, 0.2) 0%,
+    rgba(148, 163, 184, 0.1) 100%
+  );
+  border-color: rgba(248, 250, 252, 0.48);
+}
+
+/* Active-WebGL safe glass surface (zero backdrop-filter to keep WebGL FPS locked) */
+.silver-hud-glass {
+  background: linear-gradient(
+    165deg,
+    rgba(26, 33, 44, 0.86) 0%,
+    rgba(10, 14, 20, 0.92) 100%
+  );
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 24px rgba(0, 0, 0, 0.52);
+}
+
+.silver-hud-glass-active {
+  background: linear-gradient(
+    165deg,
+    rgba(226, 232, 240, 0.22) 0%,
+    rgba(30, 38, 50, 0.9) 100%
+  );
+  border: 1px solid rgba(248, 250, 252, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 0 14px rgba(226, 232, 240, 0.22);
+}
+
+.silver-bar-track {
+  background: rgba(226, 232, 240, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.silver-bar-fill {
+  background: linear-gradient(90deg, #94a3b8 0%, #e2e8f0 60%, #ffffff 100%);
+  box-shadow: 0 0 8px rgba(226, 232, 240, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .silver-glass-card::after,
+  .silver-glass-btn-primary::after {
+    display: none;
+  }
+  .silver-glass-card,
+  .silver-glass-btn-primary,
+  .silver-glass-btn-secondary {
+    transition: none;
+  }
+}

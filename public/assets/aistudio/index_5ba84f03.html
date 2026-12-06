@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>OPERATION BLACKOUT — Browser FPS</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#0a0d10; font-family:'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif; color:#e8f2ec; }
+  #game-canvas { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:crosshair; }
+
+  /* ============ HUD ============ */
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:10; display:none; }
+  .hud-hidden { display:none !important; }
+
+  /* crosshair */
+  #crosshair { position:absolute; left:50%; top:50%; width:0; height:0; }
+  #crosshair .cl { position:absolute; width:2px; height:9px; background:#8ef7c9; box-shadow:0 0 4px #8ef7c9; border-radius:1px; }
+  #crosshair .cl:nth-child(1){ left:-1px; top:-14px; }
+  #crosshair .cl:nth-child(2){ left:-1px; top:5px; }
+  #crosshair .cl:nth-child(3){ left:-14px; top:-1px; width:9px; height:2px; }
+  #crosshair .cl:nth-child(4){ left:5px; top:-1px; width:9px; height:2px; }
+  #crosshair .dot { position:absolute; left:-1.5px; top:-1.5px; width:3px; height:3px; border-radius:50%; background:#8ef7c9; box-shadow:0 0 3px #8ef7c9; }
+
+  /* hitmarker */
+  #hitmarker { position:absolute; left:50%; top:50%; width:0; height:0; opacity:0; }
+  #hitmarker .hl { position:absolute; width:2px; height:11px; background:#fff; box-shadow:0 0 5px #fff; }
+  #hitmarker .hl:nth-child(1){ left:-9px; top:-13px; transform:rotate(-45deg); }
+  #hitmarker .hl:nth-child(2){ left:7px; top:-13px; transform:rotate(45deg); }
+  #hitmarker .hl:nth-child(3){ left:-9px; top:2px; transform:rotate(45deg); }
+  #hitmarker .hl:nth-child(4){ left:7px; top:2px; transform:rotate(-45deg); }
+
+  /* bottom-left: health */
+  #health-panel { position:absolute; left:28px; bottom:26px; }
+  #health-label { font-size:11px; letter-spacing:3px; color:#9fb8ab; margin-bottom:4px; }
+  #health-num { font-size:52px; font-weight:800; line-height:1; color:#eafff5; text-shadow:0 2px 12px rgba(0,0,0,.7); }
+  #health-bar { width:220px; height:8px; background:rgba(255,255,255,.12); border-radius:4px; margin-top:8px; overflow:hidden; }
+  #health-fill { height:100%; width:100%; background:linear-gradient(90deg,#2ee6a8,#7dffce); border-radius:4px; transition:width .15s; }
+
+  /* bottom-right: ammo */
+  #ammo-panel { position:absolute; right:30px; bottom:26px; text-align:right; }
+  #weapon-class { font-size:11px; letter-spacing:3px; color:#9fb8ab; }
+  #weapon-name { font-size:15px; font-weight:700; letter-spacing:1px; color:#fff; margin:2px 0 4px; }
+  #ammo-mag { font-size:52px; font-weight:800; line-height:1; color:#fff; text-shadow:0 2px 12px rgba(0,0,0,.7); display:inline-block; }
+  #ammo-mag.low { color:#ffb03a; }
+  #ammo-mag.empty { color:#ff5a48; }
+  #ammo-res { font-size:22px; color:#9fb8ab; margin-left:8px; }
+  #reload-wrap { width:180px; height:5px; background:rgba(255,255,255,.15); border-radius:3px; margin:10px 0 0 auto; overflow:hidden; display:none; }
+  #reload-wrap.show { display:block; }
+  #reload-bar { height:100%; width:0%; background:#ffd24a; }
+
+  /* top-center: score */
+  #score-panel { position:absolute; left:50%; top:16px; transform:translateX(-50%); display:flex; align-items:center; gap:14px; background:rgba(6,10,12,.55); padding:8px 18px; border-radius:8px; border:1px solid rgba(255,255,255,.08); backdrop-filter:blur(4px); }
+  #score-blue { font-size:26px; font-weight:800; color:#6fd3ff; min-width:34px; text-align:right; }
+  #score-red { font-size:26px; font-weight:800; color:#ff8a7a; min-width:34px; }
+  #match-timer { font-size:15px; font-weight:600; color:#dfeee6; letter-spacing:1px; }
+  #mode-name { font-size:10px; letter-spacing:2px; color:#9fb8ab; text-align:center; }
+
+  /* killfeed */
+  #killfeed { position:absolute; right:24px; top:78px; display:flex; flex-direction:column; gap:5px; align-items:flex-end; }
+  .feed-item { background:rgba(6,10,12,.6); padding:5px 10px; border-radius:5px; font-size:12px; font-weight:600; border-right:3px solid rgba(255,255,255,.25); animation:feedIn .18s ease-out; }
+  .feed-weapon { color:#ffd24a; font-size:11px; margin:0 4px; }
+  @keyframes feedIn { from { transform:translateX(20px); opacity:0; } to { transform:none; opacity:1; } }
+
+  /* center messages */
+  #center-msg { position:absolute; left:50%; top:38%; transform:translate(-50%,-50%); text-align:center; display:none; }
+  .cm-main { font-size:34px; font-weight:800; letter-spacing:4px; color:#fff; text-shadow:0 3px 18px rgba(0,0,0,.8); }
+  .cm-sub { font-size:14px; letter-spacing:2px; color:#ffd24a; margin-top:4px; }
+  #streak-msg { position:absolute; left:50%; top:56%; transform:translateX(-50%); font-size:16px; font-weight:700; letter-spacing:2px; color:#7dffce; text-shadow:0 2px 10px rgba(0,0,0,.8); display:none; }
+
+  /* hurt vignette + damage direction */
+  #hurt-vignette { position:absolute; inset:0; background:radial-gradient(ellipse at center, transparent 45%, rgba(200,20,10,.55) 100%); opacity:0; }
+  #damage-dir { position:absolute; left:50%; top:50%; width:0; height:0; }
+  .dir-arrow { position:absolute; left:0; top:0; width:0; height:0; border-left:14px solid transparent; border-right:14px solid transparent; border-bottom:22px solid rgba(255,60,40,.9); filter:drop-shadow(0 0 6px rgba(255,60,40,.8)); }
+
+  /* parachute insertion */
+  #parachute-overlay { position:absolute; inset:0; display:none; overflow:hidden; }
+  #chute-rig { position:absolute; top:1%; left:50%; width:min(540px,78vw); height:min(390px,56vh); transform:translateX(-50%); animation:chuteSway 3.8s ease-in-out infinite; filter:drop-shadow(0 8px 16px rgba(0,0,0,.35)); }
+  #chute-banner { position:absolute; left:50%; bottom:18%; transform:translateX(-50%); text-align:center; padding:10px 18px; background:rgba(5,14,17,.56); border:1px solid rgba(190,240,255,.28); border-radius:8px; backdrop-filter:blur(4px); }
+  #chute-banner strong { display:block; color:#e5f8ff; font-size:14px; letter-spacing:4px; text-shadow:0 2px 8px #00151b; }
+  #chute-banner span { display:block; color:#b9dce5; font-size:11px; letter-spacing:2px; margin-top:5px; }
+  #drop-altitude { position:absolute; right:24px; top:50%; transform:translateY(-50%); color:#e5f8ff; font-size:13px; font-weight:800; letter-spacing:2px; text-shadow:0 2px 8px #00151b; background:rgba(5,14,17,.44); padding:7px 10px; border-radius:6px; }
+  @keyframes chuteSway { 0%,100% { transform:translateX(-50%) rotate(-1deg); } 50% { transform:translateX(-50%) rotate(1.2deg); } }
+
+  /* grenades + streaks */
+  #grenade-panel { position:absolute; left:28px; bottom:110px; font-size:13px; color:#cfe6da; }
+  #grenade-panel b { color:#ffd24a; font-size:16px; }
+  #streak-panel { position:absolute; left:28px; bottom:150px; display:none; }
+  #streak-panel h4 { font-size:10px; letter-spacing:3px; color:#9fb8ab; margin-bottom:5px; }
+  #streak-slots { display:flex; gap:6px; }
+  .streak-slot { background:rgba(6,10,12,.55); border:1px solid rgba(255,255,255,.14); border-radius:6px; padding:5px 8px; text-align:center; min-width:74px; }
+  .streak-slot b { display:block; font-size:11px; letter-spacing:1px; color:#cfe6da; }
+  .streak-slot small { font-size:9px; color:#8aa79a; letter-spacing:1px; }
+  .streak-slot.got { border-color:#ffd24a; background:rgba(60,45,5,.55); }
+  .streak-slot.got b { color:#ffd24a; }
+  .streak-slot.got small { color:#ffe9a8; }
+
+  /* radar */
+  #radar-wrap { position:absolute; left:24px; top:24px; width:150px; height:150px; }
+  #radar-canvas { width:150px; height:150px; border-radius:50%; }
+  #uav-status { position:absolute; left:24px; top:182px; font-size:11px; font-weight:700; letter-spacing:2px; color:#7dffce; display:none; text-shadow:0 1px 6px rgba(0,0,0,.8); }
+
+  /* death + shield */
+  #death-screen { position:absolute; inset:0; background:radial-gradient(ellipse at center, rgba(60,0,0,.25), rgba(30,0,0,.75)); display:none; align-items:center; justify-content:center; flex-direction:column; }
+  #death-screen h2 { font-size:44px; letter-spacing:8px; color:#ff6b5c; text-shadow:0 4px 24px rgba(0,0,0,.9); }
+  #death-screen p { font-size:15px; color:#e8d8d8; margin-top:10px; letter-spacing:1px; }
+  #death-screen p b { color:#ffd24a; }
+  #respawn-timer { font-size:28px; font-weight:800; color:#fff; margin-top:14px; }
+  #spawn-shield { position:absolute; left:50%; bottom:120px; transform:translateX(-50%); font-size:12px; letter-spacing:3px; color:#7dffce; display:none; }
+  #slide-indicator { position:absolute; left:50%; bottom:22%; transform:translateX(-50%); display:none; color:#ffe091; font-size:12px; font-weight:800; letter-spacing:4px; text-shadow:0 2px 8px rgba(0,0,0,.9); animation:slidePulse .35s ease-in-out infinite alternate; }
+  @keyframes slidePulse { from { opacity:.65; } to { opacity:1; } }
+
+  /* scope */
+  #scope-overlay { position:absolute; inset:0; display:none; }
+  #scope-circle { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border:3px solid rgba(10,10,10,.9); border-radius:50%; box-shadow:0 0 0 9999px rgba(0,0,0,.88); }
+  #scope-lines { position:absolute; inset:0; }
+  #scope-lines::before, #scope-lines::after { content:''; position:absolute; background:rgba(10,10,10,.9); }
+  #scope-lines::before { left:50%; top:0; width:2px; height:100%; transform:translateX(-50%); }
+  #scope-lines::after { top:50%; left:0; height:2px; width:100%; transform:translateY(-50%); }
+
+  /* ============ MENUS ============ */
+  .overlay { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; flex-direction:column; background:linear-gradient(160deg, rgba(4,8,10,.82), rgba(10,16,14,.78)); backdrop-filter:blur(3px); }
+  .title-block { text-align:center; margin-bottom:26px; }
+  .game-title { font-size:56px; font-weight:900; letter-spacing:6px; color:#fff; text-shadow:0 4px 30px rgba(46,230,168,.35); }
+  .game-title span { color:#2ee6a8; }
+  .game-sub { font-size:13px; letter-spacing:5px; color:#9fb8ab; margin-top:6px; }
+  .panel { background:rgba(10,16,18,.72); border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:22px 26px; max-width:860px; width:min(92vw,860px); max-height:78vh; overflow-y:auto; }
+  .panel h3 { font-size:12px; letter-spacing:3px; color:#9fb8ab; margin:16px 0 10px; }
+  .panel h3:first-child { margin-top:0; }
+  .cards { display:flex; gap:10px; flex-wrap:wrap; }
+  .mode-card, .weapon-card { flex:1; min-width:150px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12); border-radius:10px; padding:14px; cursor:pointer; transition:all .15s; }
+  .mode-card:hover, .weapon-card:hover { background:rgba(255,255,255,.1); transform:translateY(-2px); }
+  .mode-card.selected, .weapon-card.selected { border-color:#2ee6a8; background:rgba(46,230,168,.12); box-shadow:0 0 18px rgba(46,230,168,.25); }
+  .mode-card h4, .weapon-card h4 { font-size:15px; letter-spacing:1px; color:#fff; }
+  .mode-card p, .weapon-card p { font-size:11px; color:#9fb8ab; margin-top:5px; line-height:1.5; }
+  .att-card { flex:1; min-width:140px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12); border-radius:10px; padding:10px 12px; cursor:pointer; transition:all .15s; }
+  .att-card:hover { background:rgba(255,255,255,.1); }
+  .att-card.selected { border-color:#ffd24a; background:rgba(255,210,74,.12); box-shadow:0 0 14px rgba(255,210,74,.22); }
+  .att-card.disabled { opacity:.35; cursor:not-allowed; }
+  .mode-card.focused, .weapon-card.focused, .att-card.focused, #btn-deploy.focused {
+    outline: 3px solid #7fe7ff; outline-offset: 3px; box-shadow: 0 0 16px rgba(127,231,255,.5);
+  }
+  .att-card h4 { font-size:13px; letter-spacing:1px; color:#fff; }
+  .att-card p { font-size:10.5px; color:#9fb8ab; margin-top:4px; line-height:1.45; }
+  .weapon-stats { margin-top:8px; font-size:10px; color:#cfe6da; }
+  .weapon-stats div { display:flex; justify-content:space-between; margin-top:2px; }
+  .weapon-stats .bar { width:70px; height:4px; background:rgba(255,255,255,.12); border-radius:2px; overflow:hidden; align-self:center; }
+  .weapon-stats .bar i { display:block; height:100%; background:#2ee6a8; }
+  .btn { pointer-events:auto; background:linear-gradient(90deg,#17b57e,#2ee6a8); color:#04140d; border:none; font-weight:800; font-size:16px; letter-spacing:2px; padding:14px 44px; border-radius:8px; cursor:pointer; margin-top:22px; transition:all .15s; box-shadow:0 4px 22px rgba(46,230,168,.35); }
+  .btn:hover { transform:translateY(-2px); box-shadow:0 8px 30px rgba(46,230,168,.5); }
+  .btn.secondary { background:rgba(255,255,255,.08); color:#e8f2ec; border:1px solid rgba(255,255,255,.2); box-shadow:none; }
+  .btn-row { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+
+  /* settings */
+  .settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; }
+  .setting { background:rgba(255,255,255,.04); border-radius:8px; padding:10px 12px; }
+  .setting label { display:block; font-size:11px; letter-spacing:2px; color:#9fb8ab; margin-bottom:7px; }
+  .setting input[type=range] { width:100%; accent-color:#2ee6a8; }
+  .setting select { width:100%; background:#131a1e; color:#e8f2ec; border:1px solid rgba(255,255,255,.15); border-radius:6px; padding:6px; }
+  .setting input[type=checkbox] { width:18px; height:18px; accent-color:#2ee6a8; }
+
+  /* pause / end */
+  #pause-menu, #end-screen { display:none; }
+  #end-title { font-size:52px; font-weight:900; letter-spacing:8px; }
+  #end-sub { font-size:14px; color:#cfe6da; margin-top:8px; letter-spacing:1px; }
+  #end-stats { display:flex; gap:14px; flex-wrap:wrap; justify-content:center; margin-top:24px; }
+  .stat { background:rgba(255,255,255,.06); border-radius:10px; padding:14px 20px; text-align:center; min-width:100px; }
+  .stat span { display:block; font-size:10px; letter-spacing:2px; color:#9fb8ab; }
+  .stat b { font-size:26px; color:#fff; }
+
+  /* loading */
+  #loading-screen { position:fixed; inset:0; z-index:30; background:#070a0c; display:flex; align-items:center; justify-content:center; flex-direction:column; }
+  #loading-screen h1 { font-size:30px; letter-spacing:5px; color:#fff; }
+  #loading-screen h1 span { color:#2ee6a8; }
+  #load-bar { width:320px; height:6px; background:rgba(255,255,255,.1); border-radius:3px; margin-top:22px; overflow:hidden; }
+  #load-bar-fill { height:100%; width:0%; background:#2ee6a8; transition:width .3s; }
+  #load-text { font-size:12px; color:#9fb8ab; margin-top:12px; letter-spacing:2px; }
+
+  /* how to play */
+  #how-panel { position:fixed; inset:0; z-index:40; background:rgba(4,8,10,.9); display:none; align-items:center; justify-content:center; }
+  .how-box { background:#0d1417; border:1px solid rgba(255,255,255,.12); border-radius:12px; padding:28px 34px; max-width:560px; width:92vw; max-height:80vh; overflow-y:auto; }
+  .how-box h2 { letter-spacing:3px; margin-bottom:16px; color:#2ee6a8; }
+  .how-box table { width:100%; border-collapse:collapse; font-size:13px; }
+  .how-box td { padding:5px 8px; border-bottom:1px solid rgba(255,255,255,.07); }
+  .how-box td:first-child { color:#ffd24a; font-weight:700; width:130px; }
+  .how-box p { font-size:13px; color:#cfe6da; line-height:1.6; margin-top:12px; }
+
+  @media (max-width:700px) {
+    .game-title { font-size:36px; }
+    #health-num, #ammo-mag { font-size:36px; }
+    #radar-wrap { width:100px; height:100px; }
+    #radar-canvas { width:100px; height:100px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="game-canvas"></canvas>
+
+<!-- ============ HUD ============ -->
+<div id="hud">
+  <div id="hurt-vignette"></div>
+  <div id="damage-dir"></div>
+
+  <div id="crosshair">
+    <div class="cl"></div><div class="cl"></div><div class="cl"></div><div class="cl"></div>
+    <div class="dot"></div>
+  </div>
+  <div id="hitmarker">
+    <div class="hl"></div><div class="hl"></div><div class="hl"></div><div class="hl"></div>
+  </div>
+
+  <div id="parachute-overlay">
+    <svg id="chute-rig" viewBox="0 0 540 390" aria-hidden="true">
+      <defs>
+        <linearGradient id="canopyFill" x1="0" y1="0" x2="0.2" y2="1">
+          <stop offset="0" stop-color="#f2fbff" stop-opacity=".96"/>
+          <stop offset="1" stop-color="#83c9d8" stop-opacity=".82"/>
+        </linearGradient>
+      </defs>
+      <path d="M42 122 Q270 -36 498 122 Q435 188 371 145 Q310 203 270 150 Q220 203 168 145 Q102 188 42 122Z" fill="url(#canopyFill)" stroke="#eafcff" stroke-width="4"/>
+      <path d="M42 122 Q95 153 168 145 Q215 178 270 150 Q324 178 371 145 Q445 153 498 122" fill="none" stroke="#2a8595" stroke-opacity=".7" stroke-width="3"/>
+      <path d="M65 123 L210 338 M168 145 L239 342 M270 150 L270 345 M371 145 L301 342 M475 123 L330 338" fill="none" stroke="#d7f4f7" stroke-opacity=".88" stroke-width="2.4"/>
+      <path d="M211 338 Q270 357 329 338" fill="none" stroke="#ffe091" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="270" cy="350" r="7" fill="#ffe091"/>
+    </svg>
+    <div id="drop-altitude">27 M</div>
+    <div id="chute-banner"><strong>PARACHUTE DEPLOYED</strong><span>WASD STEER · MOUSE LOOK · AUTO LANDING</span></div>
+  </div>
+
+  <div id="radar-wrap"><canvas id="radar-canvas" width="150" height="150"></canvas></div>
+  <div id="uav-status"></div>
+
+  <div id="score-panel">
+    <div id="score-blue">0</div>
+    <div>
+      <div id="match-timer">8:00</div>
+      <div id="mode-name">TEAM DEATHMATCH</div>
+    </div>
+    <div id="score-red">0</div>
+  </div>
+
+  <div id="killfeed"></div>
+
+  <div id="center-msg"></div>
+  <div id="streak-msg"></div>
+
+  <div id="streak-panel">
+    <h4>KILLSTREAKS</h4>
+    <div id="streak-slots">
+      <div class="streak-slot"><b>UAV</b><small>3 kills</small></div>
+      <div class="streak-slot"><b>PREDATOR</b><small>5 kills</small></div>
+      <div class="streak-slot"><b>NUKE</b><small>7 kills</small></div>
+    </div>
+  </div>
+
+  <div id="grenade-panel">FRAG <b id="grenade-count">2</b> <span style="color:#8aa79a;font-size:11px">[G]</span></div>
+
+  <div id="health-panel">
+    <div id="health-label">HEALTH</div>
+    <div id="health-num">100</div>
+    <div id="health-bar"><div id="health-fill"></div></div>
+  </div>
+
+  <div id="ammo-panel">
+    <div id="weapon-class">ASSAULT RIFLE</div>
+    <div id="weapon-name">VK-4 VANGUARD</div>
+    <div><span id="ammo-mag">30</span><span id="ammo-res">180</span></div>
+    <div id="reload-wrap"><div id="reload-bar"></div></div>
+  </div>
+
+  <div id="spawn-shield">SPAWN PROTECTION</div>
+  <div id="slide-indicator">TACTICAL SLIDE</div>
+
+  <div id="death-screen">
+    <h2>KIA</h2>
+    <p>Eliminated by <b id="death-killer">—</b></p>
+    <div id="respawn-timer">3.0</div>
+    <p style="font-size:12px;color:#9fb8ab">REDEPLOYING…</p>
+  </div>
+
+  <div id="scope-overlay">
+    <div id="scope-circle"></div>
+    <div id="scope-lines"></div>
+  </div>
+</div>
+
+<!-- ============ MAIN MENU ============ -->
+<div id="main-menu" class="overlay">
+  <div class="title-block">
+    <div class="game-title">OPERATION <span>BLACKOUT</span></div>
+    <div class="game-sub">BROWSER FPS · SINGLE PLAYER VS AI</div>
+  </div>
+
+  <div class="panel">
+    <h3>GAME MODE</h3>
+    <div class="cards" id="mode-cards"></div>
+
+    <h3>MAP</h3>
+    <div class="cards" id="map-cards"></div>
+
+    <h3>BOT DIFFICULTY</h3>
+    <div class="cards" id="diff-cards"></div>
+
+    <h3>PRIMARY WEAPON</h3>
+    <div class="cards" id="primary-cards"></div>
+
+    <h3>ATTACHMENTS <span id="att-count"></span> <span style="letter-spacing:0;color:#6f857a;font-weight:400;font-size:11px">· applies to your primary</span></h3>
+    <div class="cards" id="att-cards"></div>
+
+    <h3>SECONDARY</h3>
+    <div class="cards" id="secondary-cards"></div>
+
+    <h3>SETTINGS</h3>
+    <div class="settings-grid">
+      <div class="setting"><label>SENSITIVITY</label><input type="range" id="set-sens"></div>
+      <div class="setting"><label>FIELD OF VIEW</label><input type="range" id="set-fov"></div>
+      <div class="setting"><label>VOLUME</label><input type="range" id="set-vol"></div>
+      <div class="setting"><label>QUALITY</label><input type="range" id="set-quality"></div>
+      <div class="setting"><label>CROSSHAIR COLOR</label>
+        <select id="set-cross">
+          <option value="#8ef7c9">Mint</option>
+          <option value="#ffffff">White</option>
+          <option value="#ffd24a">Yellow</option>
+          <option value="#ff5a48">Red</option>
+          <option value="#38b4ff">Blue</option>
+        </select>
+      </div>
+      <div class="setting"><label>OPTIONS</label>
+        <label style="display:flex;gap:8px;align-items:center;letter-spacing:0;text-transform:none;font-size:13px;color:#e8f2ec"><input type="checkbox" id="set-bob" checked> Weapon bob</label>
+        <label style="display:flex;gap:8px;align-items:center;letter-spacing:0;text-transform:none;font-size:13px;color:#e8f2ec"><input type="checkbox" id="set-shadows" checked> Shadows</label>
+        <label style="display:flex;gap:8px;align-items:center;letter-spacing:0;text-transform:none;font-size:13px;color:#e8f2ec"><input type="checkbox" id="set-invert"> Invert Y</label>
+        <label style="display:flex;gap:8px;align-items:center;letter-spacing:0;text-transform:none;font-size:13px;color:#e8f2ec"><input type="checkbox" id="set-aim-assist" checked> Gamepad aim assist</label>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn" id="btn-deploy">▶ DEPLOY</button>
+      <button class="btn secondary" id="btn-how">HOW TO PLAY</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ PAUSE ============ -->
+<div id="pause-menu" class="overlay">
+  <div class="game-title" style="font-size:40px">PAUSED</div>
+  <div class="btn-row" style="margin-top:20px">
+    <button class="btn" id="btn-resume">RESUME</button>
+    <button class="btn secondary" id="btn-quit">QUIT TO MENU</button>
+  </div>
+</div>
+
+<!-- ============ END SCREEN ============ -->
+<div id="end-screen" class="overlay">
+  <div id="end-title">VICTORY</div>
+  <div id="end-sub"></div>
+  <div id="end-stats"></div>
+  <div class="btn-row">
+    <button class="btn" id="btn-restart">PLAY AGAIN</button>
+    <button class="btn secondary" id="btn-menu2">MAIN MENU</button>
+  </div>
+</div>
+
+<!-- ============ LOADING ============ -->
+<div id="loading-screen">
+  <h1>OPERATION <span>BLACKOUT</span></h1>
+  <div id="load-bar"><div id="load-bar-fill"></div></div>
+  <div id="load-text">Initializing…</div>
+</div>
+
+<!-- ============ HOW TO PLAY ============ -->
+<div id="how-panel">
+  <div class="how-box">
+    <h2>HOW TO PLAY</h2>
+    <table>
+      <tr><td>W A S D</td><td>Move</td></tr>
+      <tr><td>MOUSE</td><td>Look / aim</td></tr>
+      <tr><td>LEFT CLICK</td><td>Fire (hold for full-auto)</td></tr>
+      <tr><td>RIGHT CLICK</td><td>Aim down sights (ADS) — zooms, tightens spread</td></tr>
+      <tr><td>SHIFT</td><td>Sprint</td></tr>
+      <tr><td>SHIFT + C / CTRL</td><td>Slide while sprinting; hold crouch to stay low</td></tr>
+      <tr><td>SPACE</td><td>Jump</td></tr>
+      <tr><td>C / CTRL</td><td>Crouch (more accurate)</td></tr>
+      <tr><td>R</td><td>Reload</td></tr>
+      <tr><td>1 / 2 / Q</td><td>Switch weapon</td></tr>
+      <tr><td>G</td><td>Throw frag grenade</td></tr>
+      <tr><td>F</td><td>Melee (instant kill up close)</td></tr>
+      <tr><td>ESC / P</td><td>Pause</td></tr>
+      <tr><td>M</td><td>Mute</td></tr>
+      <tr><td>INSERTION</td><td>Start each match from an open parachute; steer with WASD, then deploy weapons on touchdown.</td></tr>
+    </table>
+    <p><b>Objective:</b> Eliminate enemy bots. Your health regenerates after a few seconds out of combat. Headshots deal bonus damage. Chain kills to earn killstreaks — UAV reveals enemies on your radar, Predator calls in a missile, and a 7-kill streak drops a tactical nuke.</p>
+    <p><b>Tips:</b> ADS for precision at range. The sniper one-shots with a headshot. Watch the red arrows — they show where damage came from. Bots patrol, investigate gunfire, and strafe in combat.</p>
+    <button class="btn" id="btn-how-close" style="margin-top:18px">CLOSE</button>
+  </div>
+</div>
+
+<script src="src/three.min.js"></script>
+<script src="src/00-core.js"></script>
+<script src="src/10-world.js"></script>
+<script src="src/12-maps.js"></script>
+<script src="src/20-weapons.js"></script>
+<script src="src/30-entities.js"></script>
+<script src="src/35-player.js"></script>
+<script src="src/40-hud.js"></script>
+<script src="src/45-modes.js"></script>
+<script src="src/50-main.js"></script>
+</body>
+</html>

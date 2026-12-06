@@ -1,0 +1,6 @@
+{
+  "name": "Operation Blackout",
+  "description": "High-speed unlit 3D arena FPS with AI bots, multiple modes, custom loadouts, and gamepad support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
