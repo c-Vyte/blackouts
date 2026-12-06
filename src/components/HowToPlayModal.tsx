@@ -17,7 +17,7 @@ const CONTROLS: [string, string][] = [
   ['E', 'Pick up / swap ground weapon or attachment (Battle Royale)'],
   ['1 / 2 / Q', 'Switch weapon'],
   ['G', 'Throw frag grenade'],
-  ['F', 'Melee (instant kill up close)'],
+  ['F', 'Axe melee (instant kill up close)'],
   ['ESC / P', 'Pause'],
   ['M', 'Mute'],
   ['GAMEPAD', 'L-Stick move, R-Stick look, RT/LT fire/ADS, A jump, B crouch, X reload/loot, D-Pad Down loot, Y swap, LB melee, RB frag'],

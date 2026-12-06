@@ -12,6 +12,12 @@ import {
   driveCharacterAnim,
 } from './characterLibrary';
 import { Audio2, CFG, clamp, lerp, makeShadedBox, rand, SCRATCH, SETTINGS, TEAM, UNLIT_VERTEX_MAT, V3 } from './core';
+import {
+  createAxeViewModel,
+  disposeAxeViewModel,
+  isAxeAssetReady,
+  triggerGunshipStrike,
+} from './customAssets';
 import { damageEntity, moveEntity, pickSpawnPoint, traceShot } from './entities';
 import { INPUT, PAD, vibrateGamepad } from './input';
 import { tryInteractBrLoot } from './loot';
@@ -62,6 +68,8 @@ export interface PlayerState extends CombatEntity {
   grenades: number;
   nadeCd: number;
   meleeCd: number;
+  meleeT: number;
+  meleeDur: number;
   respawnAt: number;
   spawnProtect: number;
   deploying: boolean;
@@ -70,6 +78,7 @@ export interface PlayerState extends CombatEntity {
   scope: number;
   burstLeft: number;
   gun: THREE.Group | null;
+  axeViewModel: THREE.Group | null;
   camera: THREE.PerspectiveCamera | null;
   lastStepAt: number;
   lastAttacker: CombatEntity | null;
@@ -109,6 +118,7 @@ export interface PlayerState extends CombatEntity {
   bodyMesh: THREE.Group | null;
   charAnim: BotCharacterAnimState | null;
   bodyWeaponMesh: THREE.Mesh | null;
+  bodyAxeMesh: THREE.Group | null;
   deathT: number;
 }
 
@@ -158,6 +168,8 @@ export const player: PlayerState = {
   grenades: 2,
   nadeCd: 0,
   meleeCd: 0,
+  meleeT: 0,
+  meleeDur: 0.42,
   respawnAt: 0,
   spawnProtect: 0,
   deploying: false,
@@ -166,6 +178,7 @@ export const player: PlayerState = {
   scope: 0,
   burstLeft: 0,
   gun: null,
+  axeViewModel: null,
   camera: null,
   lastStepAt: 0,
   lastAttacker: null,
@@ -205,6 +218,7 @@ export const player: PlayerState = {
   bodyMesh: null,
   charAnim: null,
   bodyWeaponMesh: null,
+  bodyAxeMesh: null,
   deathT: 0,
 };
 
@@ -290,6 +304,40 @@ const PLAYER_ANIM_INPUT: CharacterMotionInput = {
   hideUpperForFirstPerson: true,
 };
 
+function ensureAxeModels(): void {
+  const realReady = isAxeAssetReady();
+
+  if (player.camera) {
+    if (player.axeViewModel && !player.axeViewModel.userData.isRealAxe && realReady) {
+      disposeAxeViewModel(player.axeViewModel);
+      player.axeViewModel = null;
+    }
+    if (!player.axeViewModel) {
+      player.axeViewModel = createAxeViewModel(true);
+      player.axeViewModel.visible = false;
+    }
+    if (player.axeViewModel.parent !== player.camera) {
+      player.camera.add(player.axeViewModel);
+    }
+  }
+
+  const socket = player.charAnim?.rifleSocket;
+  if (socket) {
+    if (player.bodyAxeMesh && !player.bodyAxeMesh.userData.isRealAxe && realReady) {
+      disposeAxeViewModel(player.bodyAxeMesh);
+      player.bodyAxeMesh = null;
+    }
+    if (!player.bodyAxeMesh) {
+      const bodyAxe = createAxeViewModel(false);
+      bodyAxe.position.set(0, -0.02, 0.04);
+      bodyAxe.rotation.set(0.28, Math.PI, 0);
+      bodyAxe.visible = false;
+      socket.add(bodyAxe);
+      player.bodyAxeMesh = bodyAxe;
+    }
+  }
+}
+
 function ensurePlayerBody(): void {
   if (!G.scene) return;
   if (!player.bodyMesh) {
@@ -311,9 +359,18 @@ function ensurePlayerBody(): void {
       player.bodyWeaponMesh = wepMesh;
     }
   }
+  ensureAxeModels();
 }
 
 export function cleanupPlayerBody(): void {
+  if (player.bodyAxeMesh) {
+    disposeAxeViewModel(player.bodyAxeMesh);
+    player.bodyAxeMesh = null;
+  }
+  if (player.axeViewModel) {
+    disposeAxeViewModel(player.axeViewModel);
+    player.axeViewModel = null;
+  }
   if (player.charAnim) {
     disposeCharacterVisual(player.charAnim);
     player.charAnim = null;
@@ -342,12 +399,13 @@ export function attachViewModel(): void {
   gun.position.set(0.26, -0.24, -0.44);
   gun.scale.setScalar(0.95);
   gun.rotation.set(0, -0.04, 0);
-  gun.visible = !player.deploying && !player.thirdPerson;
+  gun.visible = !player.deploying && !player.thirdPerson && player.meleeT <= 0;
   player.camera.add(gun);
   player.gun = gun;
   player.scope = 0;
   ensureClimbArms();
   ensurePlayerBody();
+  ensureAxeModels();
   if (player.bodyWeaponMesh) {
     player.bodyWeaponMesh.geometry = getWorldWeaponGeo(slot.id);
   }
@@ -689,31 +747,51 @@ export function throwGrenade(): void {
 export function melee(): void {
   if (!player.camera || player.deploying || player.climbing || player.meleeCd > G.time || !player.alive) return;
   player.inspecting = false;
-  player.meleeCd = G.time + 0.6;
+  player.inspectT = 0;
+  player.inspectBlend = 0;
+  player.adsTarget = 0;
+  player.ads = 0;
+  player.scope = 0;
+  player.burstLeft = 0;
+  player.meleeCd = G.time + 0.58;
+  player.meleeDur = 0.42;
+  player.meleeT = 0.001;
+  ensureAxeModels();
+  triggerCharacterShotAnim(player.charAnim, false, G.time);
   Audio2.swap();
+
   const dir = SCRATCH.v6;
   player.camera.getWorldDirection(dir);
   const origin = SCRATCH.v7.copy(player.camera.position);
   const hit = traceShot(origin, dir, 2.8, player);
+  let hitEntity: CombatEntity | null = null;
+  let landed = false;
   if (hit.type === 'entity' && hit.entity) {
-    damageEntity(hit.entity, 150, true, player, 'COMBAT KNIFE');
+    hitEntity = hit.entity;
+    damageEntity(hit.entity, 150, true, player, 'TACTICAL AXE');
     G.hud.onShowHitmarker(true, true);
-  } else {
-    Audio2.impact();
+    landed = true;
   }
   const fwdX = -Math.sin(player.yaw);
   const fwdZ = -Math.cos(player.yaw);
   for (let i = 0; i < G.targets.length; i++) {
     const e = G.targets[i];
-    if (e === player || !e.alive || !isEnemy(player, e)) continue;
+    if (e === player || e === hitEntity || !e.alive || !isEnemy(player, e)) continue;
     const tx = e.pos.x - player.pos.x;
     const tz = e.pos.z - player.pos.z;
     const len = Math.hypot(tx, tz);
     if (len < 2.4 && len > 1e-4 && (tx / len) * fwdX + (tz / len) * fwdZ > 0.6) {
       if (Math.abs(e.pos.y - player.pos.y) < 1.4) {
-        damageEntity(e, 150, true, player, 'COMBAT KNIFE');
+        damageEntity(e, 150, true, player, 'TACTICAL AXE');
+        if (!landed) {
+          G.hud.onShowHitmarker(true, true);
+          landed = true;
+        }
       }
     }
+  }
+  if (!landed) {
+    Audio2.impact();
   }
 }
 
@@ -796,12 +874,15 @@ export function damagePlayerDirectStorm(amount: number): void {
     player.inspecting = false;
     player.inspectT = 0;
     player.inspectBlend = 0;
+    player.meleeT = 0;
     player.climbing = false;
     player.climbPose = 0;
     player.climbPitchOff = 0;
     player.climbRollOff = 0;
     player.climbFovOff = 0;
     if (player.climbArms) player.climbArms.visible = false;
+    if (player.axeViewModel) player.axeViewModel.visible = false;
+    if (player.bodyAxeMesh) player.bodyAxeMesh.visible = false;
     G.killfeed.push({
       killer: 'THE STORM',
       victim: player.name,
@@ -857,12 +938,15 @@ export function damagePlayer(
     player.inspecting = false;
     player.inspectT = 0;
     player.inspectBlend = 0;
+    player.meleeT = 0;
     player.climbing = false;
     player.climbPose = 0;
     player.climbPitchOff = 0;
     player.climbRollOff = 0;
     player.climbFovOff = 0;
     if (player.climbArms) player.climbArms.visible = false;
+    if (player.axeViewModel) player.axeViewModel.visible = false;
+    if (player.bodyAxeMesh) player.bodyAxeMesh.visible = false;
     G.killfeed.push({
       killer: player.killerName,
       victim: player.name,
@@ -917,6 +1001,7 @@ function predatorStrike(): void {
   const enemies = G.targets.filter((e) => e.isBot && e.alive && isEnemy(player, e));
   if (!enemies.length) return;
   const t = enemies[Math.floor(Math.random() * enemies.length)];
+  triggerGunshipStrike(t.pos);
   explode(SCRATCH.v9.set(t.pos.x, t.pos.y + 1, t.pos.z), 9, 160, player);
 }
 
@@ -989,6 +1074,7 @@ export function respawnPlayer(insertion = false): void {
   player.inspecting = false;
   player.inspectT = 0;
   player.inspectBlend = 0;
+  player.meleeT = 0;
   player.deathT = 0;
   ensurePlayerBody();
   if (player.charAnim) {
@@ -998,6 +1084,8 @@ export function respawnPlayer(insertion = false): void {
     player.bodyMesh.visible = true;
   }
   if (player.climbArms) player.climbArms.visible = false;
+  if (player.axeViewModel) player.axeViewModel.visible = false;
+  if (player.bodyAxeMesh) player.bodyAxeMesh.visible = false;
   if (player.gun) player.gun.visible = !player.deploying && !player.thirdPerson;
   G.hud.onHideDeath();
   Audio2.spawn();
@@ -1442,9 +1530,17 @@ export function updatePlayer(dt: number): void {
     player.inspectT = 0;
   }
 
+  // Advance active axe melee swing
+  if (player.meleeT > 0) {
+    player.meleeT += dt;
+    if (player.meleeT >= player.meleeDur) {
+      player.meleeT = 0;
+    }
+  }
+
   // Fast ADS snap (works while sprinting too, zooming to equipped weapon's adsFov)
   const prevAim = player.adsTarget;
-  player.adsTarget = INPUT.aim && !player.reloading ? 1 : 0;
+  player.adsTarget = INPUT.aim && !player.reloading && player.meleeT <= 0 ? 1 : 0;
   if (player.adsTarget && !prevAim) {
     Audio2.reloadStart();
   }
@@ -1460,10 +1556,12 @@ export function updatePlayer(dt: number): void {
   player.fireCd -= dt;
   player.bloom = Math.max(0, player.bloom - dt * 0.032);
   const wantFire = def.auto ? INPUT.fire : INPUT.firePressed;
-  if (player.burstLeft > 0) {
-    if (player.fireCd <= 0) shoot(true);
-  } else if (wantFire) {
-    shoot(false);
+  if (player.meleeT <= 0) {
+    if (player.burstLeft > 0) {
+      if (player.fireCd <= 0) shoot(true);
+    } else if (wantFire) {
+      shoot(false);
+    }
   }
   INPUT.firePressed = false;
 
@@ -1530,12 +1628,12 @@ function updatePlayerBody(dt: number): void {
     body.visible = player.deathT < 2.25;
     body.position.set(player.pos.x, player.pos.y, player.pos.z);
     body.rotation.set(0, player.yaw + Math.PI, 0);
-  } else if (scopedIn) {
-    body.visible = false;
   } else if (player.thirdPerson) {
     body.visible = true;
     body.position.set(player.pos.x, player.pos.y, player.pos.z);
     body.rotation.set(0, player.yaw + Math.PI, 0);
+  } else if (scopedIn) {
+    body.visible = false;
   } else {
     // True first-person lower body & chest offset cleanly behind camera eye so looking down never clips
     body.visible = true;
@@ -1545,6 +1643,10 @@ function updatePlayerBody(dt: number): void {
     body.position.set(player.pos.x - fwdX * backOff, player.pos.y, player.pos.z - fwdZ * backOff);
     body.rotation.set(0, player.yaw + Math.PI, 0);
   }
+
+  const swingingAxe = player.alive && player.meleeT > 0;
+  if (player.bodyWeaponMesh) player.bodyWeaponMesh.visible = !swingingAxe;
+  if (player.bodyAxeMesh) player.bodyAxeMesh.visible = swingingAxe;
 
   if (player.charAnim) {
     PLAYER_ANIM_INPUT.alive = player.alive;
@@ -1557,7 +1659,7 @@ function updatePlayerBody(dt: number): void {
     PLAYER_ANIM_INPUT.sliding = player.sliding;
     PLAYER_ANIM_INPUT.reloading = player.reloading;
     PLAYER_ANIM_INPUT.reloadDur = player.reloadDur || 1.4;
-    PLAYER_ANIM_INPUT.aiming = player.ads > 0.1 || INPUT.fire;
+    PLAYER_ANIM_INPUT.aiming = player.ads > 0.1 || INPUT.fire || swingingAxe;
     PLAYER_ANIM_INPUT.visible = body.visible;
     PLAYER_ANIM_INPUT.hideUpperForFirstPerson = player.alive && !player.thirdPerson;
 
@@ -1627,13 +1729,13 @@ function updateCamera(): void {
     const rightX = Math.cos(yaw);
     const rightZ = -Math.sin(yaw);
 
-    const backDist = lerp(2.35, 1.35, player.ads);
-    const rightOff = lerp(0.42, 0.3, player.ads);
-    const pivotY = player.pos.y + (player.crouching ? 1.14 : 1.52) + stepBobY;
+    const backDist = lerp(2.6, 1.5, player.ads);
+    const rightOff = lerp(0.38, 0.22, player.ads);
+    const pivotY = player.pos.y + (player.crouching ? 1.05 : 1.42) + stepBobY;
     const pivot = SCRATCH.v1.set(player.pos.x, pivotY, player.pos.z);
     const desired = SCRATCH.v2.set(
       pivot.x + rightX * rightOff - lookX * backDist,
-      pivot.y - lookY * backDist + 0.14,
+      pivot.y - lookY * backDist + 0.18,
       pivot.z + rightZ * rightOff - lookZ * backDist
     );
     const dir = SCRATCH.v3.subVectors(desired, pivot);
@@ -1848,9 +1950,63 @@ function updateViewModel(): void {
     }
   }
 
+  ensureAxeModels();
+  const meleeActive = player.meleeT > 0 && !player.deploying && !player.climbing && player.alive;
+
   gun.position.set(px, py, pz);
   gun.rotation.set(rotX, rotY, rotZ);
-  gun.visible = !player.deploying && !player.climbing && !player.thirdPerson && !(def.scope && player.scope > 0.05);
+  gun.visible =
+    !meleeActive &&
+    !player.deploying &&
+    !player.climbing &&
+    !player.thirdPerson &&
+    !(def.scope && player.scope > 0.05);
+
+  const axe = player.axeViewModel;
+  if (axe) {
+    axe.visible = meleeActive && !player.thirdPerson;
+    if (axe.visible) {
+      const mp = clamp(player.meleeT / Math.max(0.15, player.meleeDur), 0, 1);
+      let ax = 0;
+      let ay = 0;
+      let az = 0;
+      let arx = 0;
+      let ary = 0;
+      let arz = 0;
+
+      if (mp < 0.22) {
+        const u = mp / 0.22;
+        const e = 1 - (1 - u) * (1 - u);
+        ax = lerp(0.24, 0.34, e);
+        ay = lerp(-0.34, 0.04, e);
+        az = lerp(-0.38, -0.28, e);
+        arx = lerp(0.32, 0.48, e);
+        ary = lerp(0.18, 0.42, e);
+        arz = lerp(-0.22, -0.78, e);
+      } else if (mp < 0.56) {
+        const u = (mp - 0.22) / 0.34;
+        const e = u * u * (3 - 2 * u);
+        ax = lerp(0.34, -0.24, e);
+        ay = lerp(0.04, -0.17, e);
+        az = lerp(-0.28, -0.56, e);
+        arx = lerp(0.48, -1.16, e);
+        ary = lerp(0.42, -0.56, e);
+        arz = lerp(-0.78, 0.94, e);
+      } else {
+        const u = (mp - 0.56) / 0.44;
+        const e = u * u;
+        ax = lerp(-0.24, -0.34, e);
+        ay = lerp(-0.17, -0.46, e);
+        az = lerp(-0.56, -0.32, e);
+        arx = lerp(-1.16, -1.42, e);
+        ary = lerp(-0.56, -0.25, e);
+        arz = lerp(0.94, 1.12, e);
+      }
+
+      axe.position.set(ax + player.lookSwayX * 0.6, ay - player.lookSwayY * 0.5, az);
+      axe.rotation.set(arx + player.lookSwayY * 0.8, ary - player.lookSwayX, arz, 'YXZ');
+    }
+  }
 
   // First-person tactical climb arms reaching up, gripping ledge staggered, pulling down past chest
   const arms = player.climbArms;

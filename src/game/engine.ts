@@ -3,6 +3,14 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Audio2, CFG, clamp, lerp, rand, SETTINGS, TEAM, TEAM_COLOR } from './core';
 import { preloadCharacterLibrary } from './characterLibrary';
 import {
+  disposeAirVehicle,
+  initAirVehicle,
+  preloadCustomAssets,
+  resetAirVehicleForMatch,
+  setCustomAssetsAnisotropy,
+  updateAirVehicle,
+} from './customAssets';
+import {
   buildNav,
   cleanupBotVisuals,
   clearAmmoPickups,
@@ -1018,6 +1026,7 @@ function stepLoop(now: number): void {
   } else {
     updateAmmoPickups(dt, player.pos, player.alive, collectAmmoPickup);
   }
+  updateAirVehicle(dt);
   FX.update(dt);
 
   radarPingT -= dt;
@@ -1072,7 +1081,9 @@ export function initEngine(canvas: HTMLCanvasElement, callbacks: EngineUiCallbac
   roomEnv.dispose();
   pmremGenerator.dispose();
 
-  setWeaponMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
+  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  setWeaponMaxAnisotropy(maxAniso);
+  setCustomAssetsAnisotropy(maxAniso);
 
   const hemiLight = new THREE.HemisphereLight(0xe4eefc, 0x4b453d, 1.35);
   scene.add(hemiLight);
@@ -1207,6 +1218,7 @@ export function initEngine(canvas: HTMLCanvasElement, callbacks: EngineUiCallbac
   FX.init(scene);
   void preloadWeaponModels();
   void preloadCharacterLibrary();
+  void preloadCustomAssets();
   buildNav();
   renderer.render(scene, camera);
 
@@ -1232,6 +1244,7 @@ export function destroyEngine(): void {
     if (contextRestoredHandler) renderer.domElement.removeEventListener('webglcontextrestored', contextRestoredHandler);
   }
   modeEnd();
+  disposeAirVehicle();
   cleanupPlayerBody();
   for (const b of G.bots) {
     cleanupBotVisuals(b);
@@ -1356,6 +1369,8 @@ export function startMatch(
   if (mode.br) initBrLoot(scene);
   else initAmmoPickups(scene);
   respawnPlayer(true);
+  initAirVehicle(scene);
+  resetAirVehicleForMatch(player.pos, player.yaw);
 
   resetHudCaches();
   hitT = 0;
@@ -1417,6 +1432,7 @@ export function quitToMenu(): void {
   clearInputState();
   if (document.pointerLockElement) document.exitPointerLock();
 
+  disposeAirVehicle();
   cleanupPlayerBody();
   for (const b of G.bots) {
     cleanupBotVisuals(b);
