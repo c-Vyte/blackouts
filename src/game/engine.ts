@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Audio2, CFG, clamp, lerp, rand, SETTINGS, TEAM, TEAM_COLOR } from './core';
-import { preloadCharacterLibrary } from './characterLibrary';
+import { Audio2, CFG, clamp, lerp, rand, SETTINGS, TEAM, TEAM_COLOR, updateUnlitVertexMatToon } from './core';
+import { preloadCharacterLibrary, updateCharacterMaterialsToon } from './characterLibrary';
 import {
   disposeAirVehicle,
   initAirVehicle,
@@ -261,6 +261,11 @@ export function applyQuality(): void {
   else if (q === 1) targetPr = Math.min(dpr, 1.0);
   else targetPr = isSoftwareGL ? 1.0 : Math.min(dpr, 1.5);
   renderer.setPixelRatio(targetPr);
+}
+
+export function applyToonStyle(): void {
+  updateCharacterMaterialsToon(SETTINGS.toonStyle);
+  updateUnlitVertexMatToon(SETTINGS.toonStyle);
 }
 
 function fmtTime(t: number): string {

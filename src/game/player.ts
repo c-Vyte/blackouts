@@ -1617,6 +1617,10 @@ export function updatePlayer(dt: number): void {
 }
 
 function updatePlayerBody(dt: number): void {
+  if (!player.charAnim && isCharacterLibraryReady()) {
+    ensurePlayerBody();
+  }
+
   const body = player.bodyMesh;
   if (!body) return;
 
@@ -1660,6 +1664,8 @@ function updatePlayerBody(dt: number): void {
     PLAYER_ANIM_INPUT.reloading = player.reloading;
     PLAYER_ANIM_INPUT.reloadDur = player.reloadDur || 1.4;
     PLAYER_ANIM_INPUT.aiming = player.ads > 0.1 || INPUT.fire || swingingAxe;
+    PLAYER_ANIM_INPUT.melee = swingingAxe;
+    PLAYER_ANIM_INPUT.throwing = player.nadeCd > G.time;
     PLAYER_ANIM_INPUT.visible = body.visible;
     PLAYER_ANIM_INPUT.hideUpperForFirstPerson = player.alive && !player.thirdPerson;
 
@@ -1724,18 +1730,17 @@ function updateCamera(): void {
     const cosP = Math.cos(pitch);
     const sinP = Math.sin(pitch);
     const lookX = -Math.sin(yaw) * cosP;
-    const lookY = sinP;
     const lookZ = -Math.cos(yaw) * cosP;
     const rightX = Math.cos(yaw);
     const rightZ = -Math.sin(yaw);
 
-    const backDist = lerp(2.6, 1.5, player.ads);
-    const rightOff = lerp(0.38, 0.22, player.ads);
-    const pivotY = player.pos.y + (player.crouching ? 1.05 : 1.42) + stepBobY;
+    const backDist = lerp(2.2, 1.75, player.ads);
+    const rightOff = lerp(0.44, 0.48, player.ads);
+    const pivotY = player.pos.y + (player.crouching ? 1.1 : 1.45) + stepBobY;
     const pivot = SCRATCH.v1.set(player.pos.x, pivotY, player.pos.z);
     const desired = SCRATCH.v2.set(
       pivot.x + rightX * rightOff - lookX * backDist,
-      pivot.y - lookY * backDist + 0.18,
+      pivot.y + 0.08 - sinP * 0.42,
       pivot.z + rightZ * rightOff - lookZ * backDist
     );
     const dir = SCRATCH.v3.subVectors(desired, pivot);
@@ -1744,7 +1749,7 @@ function updateCamera(): void {
       dir.multiplyScalar(1 / dist);
       const w = traceWorld(pivot, dir, dist);
       if (w.hit) {
-        desired.copy(pivot).addScaledVector(dir, Math.max(0.35, w.dist - 0.16));
+        desired.copy(pivot).addScaledVector(dir, Math.max(0.4, w.dist - 0.16));
       }
     }
     cam.position.copy(desired);

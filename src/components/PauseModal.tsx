@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { SETTINGS } from '../game/core';
+import { applyToonStyle } from '../game/engine';
 import { DIFFICULTY } from '../game/state';
 
 interface PauseModalProps {
@@ -11,6 +14,7 @@ const DIFF_IDS = Object.keys(DIFFICULTY);
 
 export function PauseModal({ botLevel, onChangeBotLevel, onResume, onQuit }: PauseModalProps) {
   const activeDiff = DIFFICULTY[botLevel] || DIFFICULTY.regular;
+  const [toon, setToon] = useState(SETTINGS.toonStyle);
 
   return (
     <div className="fixed inset-0 z-30 flex flex-col items-center justify-center p-4 overflow-hidden">
@@ -53,6 +57,27 @@ export function PauseModal({ botLevel, onChangeBotLevel, onResume, onQuit }: Pau
             })}
           </div>
           <p className="mt-3 text-[11.5px] leading-relaxed text-slate-400">{activeDiff.desc}</p>
+        </div>
+
+        <div className="silver-glass-panel mt-3 w-full rounded-xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold text-white tracking-wider">TOON / CEL-SHADED STYLE</div>
+            <div className="text-[11px] text-slate-400">Dark ink outlines & vivid colors across characters & world</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !toon;
+              setToon(next);
+              SETTINGS.toonStyle = next;
+              applyToonStyle();
+            }}
+            className={`cursor-pointer px-4 py-1.5 rounded-lg text-xs font-bold tracking-wider transition ${
+              toon ? 'bg-amber-500 text-black font-extrabold shadow-lg shadow-amber-500/20' : 'bg-slate-800 text-slate-300 border border-slate-700'
+            }`}
+          >
+            {toon ? 'ENABLED' : 'DISABLED'}
+          </button>
         </div>
 
         <div className="mt-6 flex flex-wrap justify-center gap-3">

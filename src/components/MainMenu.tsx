@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Audio2, clamp, RETICLE_STYLES, type ReticleStyle, SETTINGS } from '../game/core';
-import { applyQuality } from '../game/engine';
+import { applyQuality, applyToonStyle } from '../game/engine';
 import { BR_MAP_ORDER, MAP_ORDER, MAPS } from '../game/maps';
 import { DIFFICULTY, MODES } from '../game/state';
 import {
@@ -113,6 +113,7 @@ export function MainMenu({
   const [invert, setInvert] = useState(SETTINGS.invert);
   const [aimAssist, setAimAssist] = useState(SETTINGS.aimAssist);
   const [weaponDistance, setWeaponDistance] = useState(SETTINGS.weaponDistance);
+  const [toonStyle, setToonStyle] = useState(SETTINGS.toonStyle);
 
   const focusedRef = useRef<HTMLElement | null>(null);
   const modeStripRef = useRef<HTMLDivElement | null>(null);
@@ -935,6 +936,19 @@ export function MainMenu({
                     className="h-4 w-4 accent-slate-200"
                   />
                   Gamepad aim assist
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-amber-200 font-bold">
+                  <input
+                    type="checkbox"
+                    checked={toonStyle}
+                    onChange={(e) => {
+                      setToonStyle(e.target.checked);
+                      SETTINGS.toonStyle = e.target.checked;
+                      applyToonStyle();
+                    }}
+                    className="h-4 w-4 accent-amber-400"
+                  />
+                  Toon / Cel-Shaded Style (dark edges & vivid colors)
                 </label>
               </div>
 

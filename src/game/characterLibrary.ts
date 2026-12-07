@@ -2,11 +2,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { clamp, makeShadedBox, makeShadedCylinder } from './core';
+import { clamp, makeShadedBox, makeShadedCylinder, SETTINGS } from './core';
 import type { BotCharacterAnimState, BotEntity } from './state';
 
 const CHARACTER_GLB_URL = encodeURI(
+  '/models/Universal Animation Library 2[Standard]/Female Mannequin/Unreal-Godot/Mannequin_F.glb'
+);
+
+const UAL1_GLB_URL = encodeURI(
   '/models/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb'
+);
+
+const UAL2_GLB_URL = encodeURI(
+  '/models/Universal Animation Library 2[Standard]/Unreal-Godot/UAL2_Standard.glb'
 );
 
 const CHAR_SCALE = 0.96; // 1.829m * 0.96 ≈ 1.756m (matches 1.75m hitbox height)
@@ -181,22 +189,46 @@ function createTacticalMaterial(
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uCharRimColor = { value: rimVec };
       shader.uniforms.uCharRimStrength = { value: rimStrength };
+      shader.uniforms.uToonStyle = { value: SETTINGS.toonStyle ? 1.0 : 0.0 };
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <emissivemap_pars_fragment>',
           `#include <emissivemap_pars_fragment>
 uniform vec3 uCharRimColor;
-uniform float uCharRimStrength;`
+uniform float uCharRimStrength;
+uniform float uToonStyle;`
         )
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
 float charRimNdotV = max( dot( normalize( normal ), normalize( vViewPosition ) ), 0.0 );
-totalEmissiveRadiance += uCharRimColor * ( pow( 1.0 - charRimNdotV, 2.2 ) * uCharRimStrength );`
+if (uToonStyle > 0.5) {
+  float inkEdge = smoothstep(0.24, 0.44, charRimNdotV);
+  gl_FragColor.rgb = mix(vec3(0.04, 0.04, 0.06), gl_FragColor.rgb * 1.35, inkEdge);
+} else {
+  totalEmissiveRadiance += uCharRimColor * ( pow( 1.0 - charRimNdotV, 2.2 ) * uCharRimStrength );
+}`
         );
+      (mat as any).userData.shader = shader;
     };
   }
   return mat;
+}
+
+export function updateCharacterMaterialsToon(toon: boolean): void {
+  const v = toon ? 1.0 : 0.0;
+  if (enemyMats) {
+    const sm = (enemyMats.main as any).userData?.shader;
+    if (sm?.uniforms?.uToonStyle) sm.uniforms.uToonStyle.value = v;
+    const sj = (enemyMats.joints as any).userData?.shader;
+    if (sj?.uniforms?.uToonStyle) sj.uniforms.uToonStyle.value = v;
+  }
+  if (allyMats) {
+    const sm = (allyMats.main as any).userData?.shader;
+    if (sm?.uniforms?.uToonStyle) sm.uniforms.uToonStyle.value = v;
+    const sj = (allyMats.joints as any).userData?.shader;
+    if (sj?.uniforms?.uToonStyle) sj.uniforms.uToonStyle.value = v;
+  }
 }
 
 function getTeamMaterials(isHostile: boolean): TeamMaterialPair {
@@ -244,41 +276,64 @@ function buildClipLibrary(animations: THREE.AnimationClip[]): Record<string, THR
 
   const clips: Record<string, THREE.AnimationClip> = {};
 
+  // Primary locomotive clips from UAL1
   const idle = find('Idle_Loop');
   const walk = find('Walk_Loop');
   const jog = find('Jog_Fwd_Loop');
   const crouchIdle = find('Crouch_Idle_Loop');
   const crouchFwd = find('Crouch_Fwd_Loop');
   const sprint = find('Sprint_Loop');
-  const jumpStart = find('Jump_Start');
-  const jumpLoop = find('Jump_Loop');
+  const jumpStart = find('Jump_Start') || find('NinjaJump_Start');
+  const jumpLoop = find('Jump_Loop') || find('NinjaJump_Idle_Loop');
+  const jumpLand = find('Jump_Land') || find('NinjaJump_Land');
   const death = find('Death01');
+  const roll = find('Roll');
 
+  // Specialized tactical actions from UAL2
+  const slideLoop = find('Slide_Loop');
+  const slideStart = find('Slide_Start');
+  const climb = find('ClimbUp_1m');
+  const melee = find('Melee_Hook');
+  const throwNade = find('OverhandThrow');
+  const knockback = find('Hit_Knockback');
+
+  // Tactical upper body firearm clips from UAL1
   const pistolReady = find('Pistol_Idle_Loop');
   const pistolAim = find('Pistol_Aim_Neutral');
+  const pistolAimUp = find('Pistol_Aim_Up');
+  const pistolAimDown = find('Pistol_Aim_Down');
   const pistolReload = find('Pistol_Reload');
   const pistolShoot = find('Pistol_Shoot');
   const hitChest = find('Hit_Chest');
   const hitHead = find('Hit_Head');
 
+  // Filtered lower body tracks
   if (idle) clips.lower_idle = filterClipTracks(idle, 'lower_idle', false);
   if (walk) clips.lower_walk = filterClipTracks(walk, 'lower_walk', false);
   if (jog) clips.lower_jog = filterClipTracks(jog, 'lower_jog', false);
   if (crouchIdle) clips.lower_crouch_idle = filterClipTracks(crouchIdle, 'lower_crouch_idle', false);
   if (crouchFwd) clips.lower_crouch_fwd = filterClipTracks(crouchFwd, 'lower_crouch_fwd', false);
 
+  // Filtered upper body tracks
   if (pistolReady) clips.upper_ready = filterClipTracks(pistolReady, 'upper_ready', true);
   if (pistolAim) clips.upper_aim = filterClipTracks(pistolAim, 'upper_aim', true);
+  if (pistolAimUp) clips.upper_aim_up = filterClipTracks(pistolAimUp, 'upper_aim_up', true);
+  if (pistolAimDown) clips.upper_aim_down = filterClipTracks(pistolAimDown, 'upper_aim_down', true);
   if (pistolReload) clips.upper_reload = filterClipTracks(pistolReload, 'upper_reload', true);
   if (pistolShoot) clips.upper_shoot = filterClipTracks(pistolShoot, 'upper_shoot', true);
   if (hitChest) clips.upper_hit_chest = filterClipTracks(hitChest, 'upper_hit_chest', true);
   if (hitHead) clips.upper_hit_head = filterClipTracks(hitHead, 'upper_hit_head', true);
 
+  if (melee) clips.upper_melee = filterClipTracks(melee, 'upper_melee', true);
+  if (throwNade) clips.upper_throw = filterClipTracks(throwNade, 'upper_throw', true);
+
+  // Full-body animations
   if (sprint) {
     const c = sprint.clone();
     c.name = 'full_sprint';
     c.optimize();
     clips.full_sprint = c;
+    clips.lower_sprint = filterClipTracks(sprint, 'lower_sprint', false);
   }
   if (jumpStart) {
     const c = jumpStart.clone();
@@ -292,11 +347,47 @@ function buildClipLibrary(animations: THREE.AnimationClip[]): Record<string, THR
     c.optimize();
     clips.full_jump_loop = c;
   }
+  if (jumpLand) {
+    const c = jumpLand.clone();
+    c.name = 'full_jump_land';
+    c.optimize();
+    clips.full_jump_land = c;
+  }
   if (death) {
     const c = death.clone();
     c.name = 'full_death';
     c.optimize();
     clips.full_death = c;
+  }
+  if (climb) {
+    const c = climb.clone();
+    c.name = 'full_climb';
+    c.optimize();
+    clips.full_climb = c;
+  }
+  if (slideLoop) {
+    const c = slideLoop.clone();
+    c.name = 'full_slide';
+    c.optimize();
+    clips.full_slide = c;
+  }
+  if (slideStart) {
+    const c = slideStart.clone();
+    c.name = 'full_slide_start';
+    c.optimize();
+    clips.full_slide_start = c;
+  }
+  if (roll) {
+    const c = roll.clone();
+    c.name = 'full_roll';
+    c.optimize();
+    clips.full_roll = c;
+  }
+  if (knockback) {
+    const c = knockback.clone();
+    c.name = 'full_knockback';
+    c.optimize();
+    clips.full_knockback = c;
   }
 
   return clips;
@@ -311,31 +402,59 @@ export function preloadCharacterLibrary(): Promise<CharacterLibraryAssets | null
   if (loadPromise) return loadPromise;
 
   const loader = new GLTFLoader();
-  loadPromise = new Promise((resolve) => {
-    loader.load(
-      CHARACTER_GLB_URL,
-      (gltf) => {
-        const template = gltf.scene;
-        template.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (mesh.isMesh && mesh.geometry) {
-            if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-            if (mesh.geometry.boundingSphere) {
-              mesh.geometry.boundingSphere.radius = Math.max(mesh.geometry.boundingSphere.radius, 2.5);
-            }
-          }
-        });
-        const clips = buildClipLibrary(gltf.animations || []);
-        cachedAssets = { template, clips };
-        resolve(cachedAssets);
-      },
-      undefined,
-      () => {
-        loadPromise = null;
-        resolve(null);
+
+  const loadGltf = (url: string) =>
+    new Promise<{ scene?: THREE.Group; animations?: THREE.AnimationClip[] } | null>((resolve) => {
+      loader.load(
+        url,
+        (gltf) => resolve(gltf),
+        undefined,
+        (err) => {
+          console.warn('Failed loading GLTF:', url, err);
+          resolve(null);
+        }
+      );
+    });
+
+  loadPromise = (async () => {
+    try {
+      const [charGltf, ual1Gltf, ual2Gltf] = await Promise.all([
+        loadGltf(CHARACTER_GLB_URL),
+        loadGltf(UAL1_GLB_URL),
+        loadGltf(UAL2_GLB_URL),
+      ]);
+
+      if (!charGltf || !charGltf.scene) {
+        console.error('Failed to load character model template:', CHARACTER_GLB_URL);
+        return null;
       }
-    );
-  });
+
+      const template = charGltf.scene;
+      template.traverse((obj: THREE.Object3D) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) {
+          if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+          if (mesh.geometry.boundingSphere) {
+            mesh.geometry.boundingSphere.radius = Math.max(mesh.geometry.boundingSphere.radius, 2.5);
+          }
+        }
+      });
+
+      const allAnimations: THREE.AnimationClip[] = [
+        ...(charGltf.animations || []),
+        ...(ual1Gltf?.animations || []),
+        ...(ual2Gltf?.animations || []),
+      ];
+
+      const clips = buildClipLibrary(allAnimations);
+      cachedAssets = { template, clips };
+      return cachedAssets;
+    } catch (err) {
+      console.error('Character library preload error:', err);
+      return null;
+    }
+  })();
+
   return loadPromise;
 }
 
@@ -395,10 +514,19 @@ export function createCharacterVisual(
   for (let i = 0; i < clipKeys.length; i++) {
     const key = clipKeys[i];
     const action = mixer.clipAction(cachedAssets.clips[key]);
-    if (key === 'full_death') {
+    if (key === 'full_death' || key === 'full_climb') {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
-    } else if (key === 'upper_shoot' || key === 'upper_hit_chest' || key === 'upper_hit_head') {
+    } else if (
+      key === 'upper_shoot' ||
+      key === 'upper_hit_chest' ||
+      key === 'upper_hit_head' ||
+      key === 'upper_melee' ||
+      key === 'upper_throw' ||
+      key === 'full_jump_land' ||
+      key === 'full_roll' ||
+      key === 'full_knockback'
+    ) {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = false;
     }
@@ -591,6 +719,8 @@ export interface CharacterMotionInput {
   reloading: boolean;
   reloadDur: number;
   aiming: boolean;
+  melee?: boolean;
+  throwing?: boolean;
   visible: boolean;
   hideUpperForFirstPerson: boolean;
 }
@@ -620,18 +750,25 @@ export function driveCharacterAnim(
   let baseSpeed = 1.0;
 
   if (input.climbing) {
-    desiredBase = 'full_jump_start';
-    baseSpeed = 1.5;
+    desiredBase = ca.actions.full_climb ? 'full_climb' : 'full_jump_start';
+    baseSpeed = 1.25;
   } else if (!input.grounded) {
     desiredBase = 'full_jump_loop';
     baseSpeed = 1.0;
+  } else if (input.sliding && ca.actions.full_slide) {
+    desiredBase = 'full_slide';
+    baseSpeed = clamp(hsp / 3.4, 0.85, 1.5);
   } else if (input.sprinting) {
-    desiredBase = 'full_sprint';
+    if ((input.reloading || now < ca.shotFlashUntil) && ca.actions.lower_sprint) {
+      desiredBase = 'lower_sprint';
+    } else {
+      desiredBase = 'full_sprint';
+    }
     baseSpeed = clamp(hsp / 5.4, 0.85, 1.38);
-  } else if (input.crouching || input.sliding) {
+  } else if (input.crouching) {
     if (hsp > 0.35) {
       desiredBase = 'lower_crouch_fwd';
-      baseSpeed = input.sliding ? 1.7 : clamp(hsp / 2.8, 0.75, 1.35);
+      baseSpeed = clamp(hsp / 2.8, 0.75, 1.35);
     } else {
       desiredBase = 'lower_crouch_idle';
       baseSpeed = 1.0;
@@ -651,7 +788,13 @@ export function driveCharacterAnim(
     let desiredUpper = 'upper_ready';
     let upperSpeed = 1.0;
 
-    if (input.reloading) {
+    if (input.melee && ca.actions.upper_melee) {
+      desiredUpper = 'upper_melee';
+      upperSpeed = 1.4;
+    } else if (input.throwing && ca.actions.upper_throw) {
+      desiredUpper = 'upper_throw';
+      upperSpeed = 1.3;
+    } else if (input.reloading) {
       desiredUpper = 'upper_reload';
       const clipDur = ca.actions.upper_reload?.getClip().duration || 1.667;
       upperSpeed = clamp(clipDur / Math.max(0.5, input.reloadDur || 1.4), 0.7, 1.6);

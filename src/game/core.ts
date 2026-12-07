@@ -30,6 +30,7 @@ export interface GameSettings {
   invert: boolean;
   aimAssist: boolean;
   weaponDistance: number;
+  toonStyle: boolean;
 }
 
 export const SETTINGS: GameSettings = {
@@ -43,6 +44,7 @@ export const SETTINGS: GameSettings = {
   invert: false,
   aimAssist: true,
   weaponDistance: 0.82,
+  toonStyle: false,
 };
 
 export const CFG = {
@@ -109,6 +111,49 @@ export const SCRATCH = {
 export const UNLIT_VERTEX_MAT = new THREE.MeshBasicMaterial({
   vertexColors: true,
 });
+
+UNLIT_VERTEX_MAT.onBeforeCompile = (shader) => {
+  shader.uniforms.uToon = { value: SETTINGS.toonStyle ? 1.0 : 0.0 };
+  (UNLIT_VERTEX_MAT as any).userData.shader = shader;
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+uniform float uToon;
+
+vec3 coreToonHsv(vec3 c) {
+  vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+  vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+  vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+  float d = q.x - min(q.w, q.y);
+  float e = 1.0e-10;
+  return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+vec3 coreToonRgb(vec3 c) {
+  vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+  vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+  return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}`
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+if (uToon > 0.5) {
+  vec3 hsv = coreToonHsv(diffuseColor.rgb);
+  hsv.y = min(1.0, hsv.y * 1.35 + 0.12);
+  hsv.z = floor(hsv.z * 4.0 + 0.5) / 4.0 * 1.15;
+  diffuseColor.rgb = coreToonRgb(hsv);
+}`
+    );
+};
+
+export function updateUnlitVertexMatToon(toon: boolean): void {
+  const s = (UNLIT_VERTEX_MAT as any).userData?.shader;
+  if (s?.uniforms?.uToon) {
+    s.uniforms.uToon.value = toon ? 1.0 : 0.0;
+  }
+}
 
 export const UNLIT_SIDE_BRIGHTNESS = {
   top: 1.0,
