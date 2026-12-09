@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Audio2, CFG, clamp, lerp, rand, SETTINGS, TEAM, TEAM_COLOR, updateUnlitVertexMatToon } from './core';
 import { preloadCharacterLibrary, updateCharacterMaterialsToon } from './characterLibrary';
+import { updateGrass, updateGrassToonStyle } from './grass';
 import {
   disposeAirVehicle,
   initAirVehicle,
@@ -172,6 +173,7 @@ let hitT = 0;
 let hitHead = false;
 let hitKill = false;
 let hurtT = 0;
+const grassBotPositions: THREE.Vector3[] = [];
 const dirTimers = [0, 0, 0, 0];
 let dirIdx = 0;
 let centerMsgT = 0;
@@ -266,6 +268,7 @@ export function applyQuality(): void {
 export function applyToonStyle(): void {
   updateCharacterMaterialsToon(SETTINGS.toonStyle);
   updateUnlitVertexMatToon(SETTINGS.toonStyle);
+  updateGrassToonStyle(SETTINGS.toonStyle);
 }
 
 function fmtTime(t: number): string {
@@ -458,9 +461,11 @@ function updateCrosshairImperative(): void {
   }
 
   if (hudRefs.hitWrap) {
-    hudRefs.hitWrap.style.opacity = hitT > 0 ? '1' : '0';
+    hudRefs.hitWrap.style.opacity = hitT > 0 ? Math.min(1, hitT * 1.4).toFixed(2) : '0';
     if (hitT > 0) {
-      const hc = hitKill ? '#ff4444' : hitHead ? '#e2e8f0' : '#ffffff';
+      const pop = 0.9 + hitT * 0.38;
+      hudRefs.hitWrap.style.transform = `translate(-50%, -50%) scale(${pop.toFixed(3)})`;
+      const hc = hitKill ? '#ff4444' : hitHead ? '#fbbf24' : '#ffffff';
       for (let i = 0; i < 4; i++) {
         const hl = hudRefs.hitLines[i];
         if (hl) hl.style.backgroundColor = hc;
@@ -1033,6 +1038,13 @@ function stepLoop(now: number): void {
   }
   updateAirVehicle(dt);
   FX.update(dt);
+
+  grassBotPositions.length = 0;
+  for (let i = 0; i < G.bots.length; i++) {
+    const b = G.bots[i];
+    if (b.alive) grassBotPositions.push(b.pos);
+  }
+  updateGrass(dt, G.time, player.alive ? player.pos : null, grassBotPositions);
 
   radarPingT -= dt;
   if (radarPingT <= 0) {

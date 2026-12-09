@@ -261,11 +261,14 @@ export function HudOverlay({
       </div>
 
       {/* Hitmarker */}
-      <div ref={hitWrapRef} className="absolute top-1/2 left-1/2 h-0 w-0 opacity-0">
-        <div ref={hitLine0} className="absolute -top-[13px] -left-[9px] h-[11px] w-[2px] -rotate-45 bg-white" />
-        <div ref={hitLine1} className="absolute -top-[13px] left-[7px] h-[11px] w-[2px] rotate-45 bg-white" />
-        <div ref={hitLine2} className="absolute top-[2px] -left-[9px] h-[11px] w-[2px] rotate-45 bg-white" />
-        <div ref={hitLine3} className="absolute top-[2px] left-[7px] h-[11px] w-[2px] -rotate-45 bg-white" />
+      <div
+        ref={hitWrapRef}
+        className="pointer-events-none fixed top-1/2 left-1/2 z-40 h-0 w-0 opacity-0 drop-shadow-[0_0_4px_rgba(0,0,0,0.95)]"
+      >
+        <div ref={hitLine0} className="absolute -top-[14px] -left-[10px] h-[11px] w-[2.5px] -rotate-45 rounded-full bg-white" />
+        <div ref={hitLine1} className="absolute -top-[14px] left-[7.5px] h-[11px] w-[2.5px] rotate-45 rounded-full bg-white" />
+        <div ref={hitLine2} className="absolute top-[3px] -left-[10px] h-[11px] w-[2.5px] rotate-45 rounded-full bg-white" />
+        <div ref={hitLine3} className="absolute top-[3px] left-[7.5px] h-[11px] w-[2.5px] -rotate-45 rounded-full bg-white" />
       </div>
 
       {/* Fast Parachute Insertion Banner (zero sway animation) */}

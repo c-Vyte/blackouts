@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CFG, makeShadedBox, makeShadedCylinder, SCRATCH, UNLIT_VERTEX_MAT } from './core';
+import { disposeGrass, initGrass } from './grass';
 import type { MapDef } from './maps';
 
 export interface Collider {
@@ -278,6 +279,7 @@ export function clearWorld(scene: THREE.Scene): void {
   COLLIDERS.length = 0;
   staticGeos = [];
   minimapReady = false;
+  disposeGrass();
 }
 
 export function buildWorld(scene: THREE.Scene, map: MapDef): void {
@@ -324,6 +326,7 @@ export function buildWorld(scene: THREE.Scene, map: MapDef): void {
 
   buildSpatialGrid();
   bakeMinimapLayout();
+  initGrass(scene, S, COLLIDERS, map.id);
 
   // Solid unlit background + linear fog for crisp depth separation
   scene.background = new THREE.Color(map.look.sky);

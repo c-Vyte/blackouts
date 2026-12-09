@@ -4,6 +4,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { USDLoader } from 'three/examples/jsm/loaders/USDLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeShadedBox, makeShadedCylinder, UNLIT_VERTEX_MAT } from './core';
+import { clearExplosionFX, initExplosionFX, spawnExplosionFX, updateExplosionFX } from './explosionFx';
 
 export interface WeaponDef {
   id: string;
@@ -1974,6 +1975,7 @@ export const FX = {
       this.group.add(mesh);
       this.booms.push({ mesh, ttl: 0, maxTtl: 0.2, radius: 1, active: false });
     }
+    initExplosionFX(scene);
   },
 
   tracer(from: THREE.Vector3, to: THREE.Vector3, color?: number): void {
@@ -2090,6 +2092,7 @@ export const FX = {
   },
 
   explosion(pos: THREE.Vector3, radius: number): void {
+    spawnExplosionFX(pos, radius);
     if (!this.booms.length) return;
     const slot = this.booms[this.boomIdx++ % this.booms.length];
     slot.mesh.position.copy(pos);
@@ -2102,6 +2105,7 @@ export const FX = {
   },
 
   update(dt: number): void {
+    updateExplosionFX(dt);
     for (let i = 0; i < this.tracers.length; i++) {
       const t = this.tracers[i];
       if (!t.active) continue;
@@ -2220,5 +2224,6 @@ export const FX = {
       this.booms[i].active = false;
       this.booms[i].mesh.visible = false;
     }
+    clearExplosionFX();
   },
 };
